@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>covers</title>
+<title>quadrat</title>
 <style>
   :root { --ink: #1d1b19; --paper: #efece4; --mark: #b4502a; --deep: #8a3a1c; --tint: #f3c6a8; --h: 28px; }
   * { box-sizing: border-box; }
@@ -75,7 +75,7 @@
 
 <!-- ENGINE: knows nothing about the page. Workers run this same block. -->
 <script id="engine">
-const Covers = (() => {
+const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
   const VERSION = '0.3', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
@@ -566,13 +566,13 @@ const Covers = (() => {
   // ---- each core prints tiles; every worker rebuilds the picture from its seed
   const code = $('engine').textContent + `
     let key = '', P; onmessage = e => { const { n, spec, size, x, y, w, h } = e.data, k = JSON.stringify(spec);
-      try { if (k !== key) { P = Covers.plan(spec); key = k; } const img = Covers.print(P, size, x, y, w, h); postMessage({ n, img }, [img.data.buffer]); } catch (err) { postMessage({ n, error: String(err) }); } };`;
+      try { if (k !== key) { P = Quadrat.plan(spec); key = k; } const img = Quadrat.print(P, size, x, y, w, h); postMessage({ n, img }, [img.data.buffer]); } catch (err) { postMessage({ n, error: String(err) }); } };`;
   let crew = [], queue = [], count = 0; const waiting = new Map();
   try { const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); for (let i = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)); i > 0; i--) { const w = new Worker(url); w.onmessage = e => { w.busy = false; settle(e.data); hand(); }; w.onerror = () => { crew = []; const left = [...waiting.values()]; queue = left.map(v => v.job); hand(); }; crew.push(w); } } catch { crew = []; }
   function settle({ n, img, error }) { const v = waiting.get(n); if (!v) return; waiting.delete(n); error ? v.no(new Error(error)) : v.ok(img); }
   function hand() {
     if (crew.length) { for (const w of crew) if (!w.busy && queue.length) { w.busy = true; w.postMessage(queue.shift()); } return; }
-    const j = queue.shift(); if (j) setTimeout(() => { try { settle({ n: j.n, img: Covers.print(Covers.plan(j.spec), j.size, j.x, j.y, j.w, j.h) }); } catch (e) { settle({ n: j.n, error: String(e) }); } hand(); }); // no workers: one core does it all
+    const j = queue.shift(); if (j) setTimeout(() => { try { settle({ n: j.n, img: Quadrat.print(Quadrat.plan(j.spec), j.size, j.x, j.y, j.w, j.h) }); } catch (e) { settle({ n: j.n, error: String(e) }); } hand(); }); // no workers: one core does it all
   }
   const tile = (spec, size, x, y, w, h) => new Promise((ok, no) => { const job = { n: ++count, spec, size, x, y, w, h }; waiting.set(job.n, { ok, no, job }); queue.push(job); hand(); });
   function drop() { for (const j of queue) waiting.delete(j.n); queue = []; } // forget work nobody is waiting for
@@ -588,11 +588,11 @@ const Covers = (() => {
   let busy = false, stop = false;
 
   // ---- winners. A star keeps the look it was given for, whatever the menus say later.
-  const KEY = 'covers-winners', same = (a, b) => a.seed.toLowerCase() === b.seed.toLowerCase() && a.style === b.style && a.palette === b.palette, clean = a => (Array.isArray(a) ? a : []).filter(w => w && typeof w.seed === 'string' && w.seed && Covers.STYLES.includes(w.style) && Covers.PALETTES[w.palette]);
-  const load = () => { try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch { return []; } };
+  const KEY = 'quadrat-winners', OLD = 'covers-winners', same = (a, b) => a.seed.toLowerCase() === b.seed.toLowerCase() && a.style === b.style && a.palette === b.palette, clean = a => (Array.isArray(a) ? a : []).filter(w => w && typeof w.seed === 'string' && w.seed && Quadrat.STYLES.includes(w.style) && Quadrat.PALETTES[w.palette]);
+  const load = () => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD))); } catch { return []; } };
   let winners = load();
-  const starred = spec => { const w = Covers.settle(spec); return winners.some(v => same(v, w)); };
-  function star(spec) { const w = Covers.settle(spec), on = !starred(w); winners = on ? [...winners, w] : winners.filter(v => !same(v, w)); keep(); return on; }
+  const starred = spec => { const w = Quadrat.settle(spec); return winners.some(v => same(v, w)); };
+  function star(spec) { const w = Quadrat.settle(spec), on = !starred(w); winners = on ? [...winners, w] : winners.filter(v => !same(v, w)); keep(); return on; }
   function keep() { try { localStorage.setItem(KEY, JSON.stringify(winners)); } catch {} dress(); }
   addEventListener('storage', e => { if (e.key === KEY) { winners = load(); dress(); } });
 
@@ -605,8 +605,8 @@ const Covers = (() => {
   }
 
   async function draw(what, back) { // a seed, or a whole recipe
-    if (busy) return; const spec = typeof what === 'string' ? recipe(what.trim() || Covers.randomSeed()) : what; if (!back && now && now.seed !== spec.seed) trail.push(now);
-    now = spec; mode = 'one'; $('seed').value = now.seed; $('go').hidden = true; note(); const w = Covers.settle(now); view.title = `${w.style}, ${w.palette}`; dress();
+    if (busy) return; const spec = typeof what === 'string' ? recipe(what.trim() || Quadrat.randomSeed()) : what; if (!back && now && now.seed !== spec.seed) trail.push(now);
+    now = spec; mode = 'one'; $('seed').value = now.seed; $('go').hidden = true; note(); const w = Quadrat.settle(now); view.title = `${w.style}, ${w.palette}`; dress();
     const id = ++turn; drop(); await render(now, PREVIEW, ctx, 400, progress, () => id === turn);
   }
 
@@ -622,15 +622,15 @@ const Covers = (() => {
     const id = ++turn, box = $('sheet'); drop(); progress(1); shown = specs; box.textContent = ''; dress(); if (!specs.length) { box.innerHTML = '<p>Nothing starred yet. Open the grid and tap the ones you like.</p>'; $('sheet').style.setProperty('--cols', 1); return; }
     const px = Math.max(150, Math.min(480, Math.round(fit() * Math.min(2, devicePixelRatio || 1)))); let k = 0;
     for (const spec of specs) {
-      const d = document.createElement('div'), b = document.createElement('button'), o = document.createElement('button'), c = document.createElement('canvas'), w = Covers.settle(spec); d.className = 'card'; b.type = o.type = 'button'; b.className = 'pic'; o.className = 'open'; c.width = c.height = px;
+      const d = document.createElement('div'), b = document.createElement('button'), o = document.createElement('button'), c = document.createElement('canvas'), w = Quadrat.settle(spec); d.className = 'card'; b.type = o.type = 'button'; b.className = 'pic'; o.className = 'open'; c.width = c.height = px;
       b.title = `${w.seed} (${w.style}, ${w.palette})`; b.setAttribute('aria-label', 'Star ' + b.title); b.setAttribute('aria-pressed', starred(w)); o.title = 'Open'; o.setAttribute('aria-label', 'Open ' + w.seed); o.innerHTML = '<svg viewBox="0 0 16 16"><path d="M9.5 3H13v3.500M6.500 13H3V9.500M12.500 3.500l-4 4M3.500 12.500l4-4"/></svg>';
       b.onclick = () => { if (!busy) b.setAttribute('aria-pressed', star(spec)); }; o.onclick = () => draw(spec); b.append(c); d.append(b, o); box.append(d); render(spec, px, c.getContext('2d'), px, () => progress(++k / specs.length), () => id === turn);
     }
   }
-  function deal() { if (busy) return; if (cards.length) past.push(cards); if (past.length > 30) past.shift(); cards = Array.from({ length: +$('count').value }, Covers.randomSeed); grid(); }
+  function deal() { if (busy) return; if (cards.length) past.push(cards); if (past.length > 30) past.shift(); cards = Array.from({ length: +$('count').value }, Quadrat.randomSeed); grid(); }
   function grid() { if (busy) return; mode = 'grid'; lay(cards.map(recipe)); $('sheet').scrollTop = 0; }
   function tray() { if (busy) return; mode = 'tray'; lay([...winners]); }
-  const again = () => mode === 'grid' ? grid() : mode === 'one' ? draw(now.seed, true) : dress(), fresh = () => mode === 'one' ? draw(Covers.randomSeed()) : mode === 'grid' ? deal() : cards.length ? grid() : deal();
+  const again = () => mode === 'grid' ? grid() : mode === 'one' ? draw(now.seed, true) : dress(), fresh = () => mode === 'one' ? draw(Quadrat.randomSeed()) : mode === 'grid' ? deal() : cards.length ? grid() : deal();
   function back() { if (busy) return; if (mode === 'grid') { if (past.length) { cards = past.pop(); grid(); } } else if (mode === 'tray') draw(now, true); else if (trail.length) draw(trail.pop(), true); }
 
   // The list as text, one winner a line, and back again.
@@ -653,15 +653,15 @@ const Covers = (() => {
   }
   async function save() {
     if (busy) { stop = true; drop(); return; }
-    const size = +$('size').value, jobs = mode === 'tray' ? [...winners] : [Covers.settle(now)]; busy = true; stop = false; ++turn; drop(); dress(); let c = null, failed = '';
+    const size = +$('size').value, jobs = mode === 'tray' ? [...winners] : [Quadrat.settle(now)]; busy = true; stop = false; ++turn; drop(); dress(); let c = null, failed = '';
     try {
       c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'), halt = new Promise((_, no) => { const t = setInterval(() => { if (stop || !busy) { clearInterval(t); no(new Error('stopped')); } }, 100); }); halt.catch(() => {});
       for (let i = 0; i < jobs.length; i++) {
         const w = jobs[i]; $('status').textContent = `Printing ${i + 1} of ${jobs.length}`;
         await Promise.race([render(w, size, x, TILE, v => progress(Math.min(.999, (i + v * .95) / jobs.length)), () => !stop), halt]);
         const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); if (!blob) throw new Error('This browser cannot hold a picture that large. Try a smaller size.'); if (stop) break;
-        const a = document.createElement('a'); a.href = URL.createObjectURL(await stamp(blob, `covers ${Covers.VERSION} | seed: ${w.seed} | style: ${w.style} | palette: ${w.palette}`));
-        a.download = `${w.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}-${w.style}-${w.palette.toLowerCase()}-v${Covers.VERSION}-${size}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        const a = document.createElement('a'); a.href = URL.createObjectURL(await stamp(blob, `quadrat ${Quadrat.VERSION} | seed: ${w.seed} | style: ${w.style} | palette: ${w.palette}`));
+        a.download = `${w.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}-${w.style}-${w.palette.toLowerCase()}-v${Quadrat.VERSION}-${size}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
         if (i < jobs.length - 1) await new Promise(ok => setTimeout(ok, 400)); // browsers drop downloads that come too fast
       }
     } catch (e) { if (!stop) failed = e.message; }
@@ -670,9 +670,9 @@ const Covers = (() => {
 
   // ---- the address holds the recipe
   function note() { const q = [encodeURIComponent(now.seed)]; if (now.style !== 'seed') q.push('style=' + now.style); if (now.palette !== 'seed') q.push('color=' + now.palette); try { history.replaceState(null, '', '#' + q.join('&')); } catch {} }
-  function read() { const [s, ...rest] = location.hash.slice(1).split('&'), q = Object.fromEntries(rest.map(v => v.split('='))); $('style').value = Covers.STYLES.includes(q.style) ? q.style : 'seed'; palette = Covers.PALETTES[q.color] ? q.color : 'seed'; document.querySelector(`#colours input[value="${palette}"]`).checked = true; try { return decodeURIComponent(s); } catch { return ''; } }
+  function read() { const [s, ...rest] = location.hash.slice(1).split('&'), q = Object.fromEntries(rest.map(v => v.split('='))); $('style').value = Quadrat.STYLES.includes(q.style) ? q.style : 'seed'; palette = Quadrat.PALETTES[q.color] ? q.color : 'seed'; document.querySelector(`#colours input[value="${palette}"]`).checked = true; try { return decodeURIComponent(s); } catch { return ''; } }
 
-  for (const [name, c] of [['seed', null], ...Object.entries(Covers.PALETTES)]) {
+  for (const [name, c] of [['seed', null], ...Object.entries(Quadrat.PALETTES)]) {
     const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'); l.title = c ? name : 'Any palette'; r.type = 'radio'; r.name = 'colour'; r.value = name; r.setAttribute('aria-label', l.title);
     if (c) s.style.background = `linear-gradient(90deg, ${c.slice(1).map((v, i) => `${v} ${i * 20}% ${i * 20 + 20}%`).join(',')})`; else s.textContent = '?'; l.append(r, s); $('colours').append(l); r.onchange = () => { palette = name; again(); };
   }

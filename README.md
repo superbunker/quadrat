@@ -1,6 +1,6 @@
-# covers
+# quadrat
 
-Seeded generator of square cover art for sound files. Sibling to brutalism.
+Seeded generator of square cover art for sound files. A quadrat is the square frame ecologists drop on the ground to sample whatever falls inside it. Sibling to brutalism.
 
 Open `index.html`. There is nothing to install.
 
@@ -27,5 +27,5 @@ A seed gives the same picture only for as long as the generator is unchanged, so
 - `styles.vista`, `styles.spiro` and `styles.freakout` each return a list of drawing steps. Vista can borrow a Freakout sky or a Spiro sun.
 
 ## Next phase: sound
-`Covers.plan({ seed, style, palette, traits })` accepts `traits` of `energy`, `density` and `weight`, each 0 to 1.
+`Quadrat.plan({ seed, style, palette, traits })` accepts `traits` of `energy`, `density` and `weight`, each 0 to 1.
 The seed sets them for now. A sound file can supply them later without changes to the styles.
