@@ -13,12 +13,14 @@ Open `index.html`. There is nothing to install.
 
 ## Tracing a cover back
 The filename holds seed, style, palette and generator version. The PNG's Description field holds the same.
-A seed gives the same picture only for as long as the generator is unchanged, so raise `VERSION` in the engine whenever a change alters old seeds.
+A seed gives the same picture only for as long as the generator is unchanged, so raise `VERSION` in the engine whenever a change alters old seeds. Earlier versions are in git.
 
 ## How it works
 - The `engine` script block makes the picture and knows nothing about the page; the block after it runs the page.
 - Everything is drawn in a unit square, so preview and export are the same drawing at different sizes.
 - Drawing goes onto separate ink plates (key plus four colours), then `print` lays them on paper with slight misregistration and grain.
+- Vista's buildings come from three places: a lathe (`turned`, a random outline spun round), a chisel (`carved`, one solid and one kind of cut), and seven drawn by hand. `STAGES` then decides whether the thing stands, floats, hangs from a ceiling, sits on a small planet, recedes in a row, fills the frame, is reflected in water, or is seen from inside a cave.
+- Spiro favors many fine copies of one curve, each turned a little further, because the folds are where the beauty is. Line and ground always come from opposite halves of the palette, and rings are kept from filling in.
 - `styles.vista`, `styles.spiro` and `styles.freakout` each return a list of drawing steps. Vista can borrow a Freakout sky or a Spiro sun.
 
 ## Next phase: sound
