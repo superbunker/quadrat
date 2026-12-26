@@ -2,7 +2,9 @@
 
 Seeded generator of square cover art for sound files. A quadrat is the square frame ecologists drop on the ground to sample whatever falls inside it. Sibling to brutalism.
 
-Open `index.html`. There is nothing to install.
+**Use it here: https://superbunker.github.io/quadrat/**
+
+Or open `index.html` on your own computer. There is nothing to install.
 
 - **Seed**: any text; capitals make no difference. **New** or the right arrow draws another; the left arrow goes back.
 - **Grid** (or G): 12, 48 or 120 new seeds as thumbnails. Tap one to star it; the corner icon opens it large. New deals another grid, Back returns to the last one. The style and palette menus apply to the whole grid.
