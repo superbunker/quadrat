@@ -80,7 +80,7 @@
 <script id="engine">
 const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.7', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.7.1', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
@@ -784,7 +784,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   function plan({ seed, style, palette, traits = {}, finish = 'print' }) {
     ({ style, palette } = settle({ seed, style, palette })); const t = stream(seed, 'traits'), T = {};
     for (const k of ['energy', 'density', 'weight']) { const v = t.f(); T[k] = clamp(traits[k] ?? v); }
-    let steps = styles[style](stream(seed, style), T); const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); if (ac.chance(.32)) steps = accident(steps, ac); steps = look(steps, style, palette, stream(seed, 'view'));
+    let steps = styles[style](stream(seed, style), T); const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); if (ac.chance(.32)) steps = accident(steps, ac); steps = look(steps, style, settle({ seed }).palette, stream(seed, 'view')); // always judged in the seed's own colors, so a new palette never moves the crop
     if (frame < .1) { const m = fr.range(.035, .06), q = join(rect(-1, -1, 3, 3)); q.roundRect(m, m, 1 - 2 * m, 1 - 2 * m, 0); const f = p => p.fill(q, -1, false, 'evenodd'); f.part = 'Frame'; steps.push(f); }
     const pr = stream(seed, 'press'), slip = [...Array(6)].map((_, i) => { const a = pr.range(0, TAU), d = i ? pr.range(.0002, .0011) : 0; return [cos(a) * d, sin(a) * d]; });
     return { seed, style, palette, finish: FINISHES.includes(finish) ? finish : 'print', traits: T, steps, slip, salt: floor(pr.f() * 1e9) };
