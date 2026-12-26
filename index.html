@@ -21,6 +21,7 @@
   .card .pic[aria-pressed=true] { outline: 3px solid var(--mark); background: none; }
   .card .pic[aria-pressed=true]::after { content: ''; position: absolute; left: 0; bottom: 0; width: 20px; height: 20px; background: var(--mark) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='white'%3E%3Cpath d='M8 2l1.8 4 4.2.4-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z'/%3E%3C/svg%3E") center / 14px no-repeat; }
   #sheet.tray .pic[aria-pressed=false] canvas { opacity: .25; }
+  .card .kin { left: 0; right: auto !important; }
   .card .open { position: absolute; right: 0; top: 0; width: 22px; height: 22px; background: var(--paper); opacity: 0; }
   .card:hover .open, .card .open:focus-visible { opacity: 1; } .card .open:hover { background: var(--mark); color: #fff; }
   @media (hover: none) { .card .open { opacity: .85; } }
@@ -57,16 +58,17 @@
   <i id="bar" aria-hidden="true"></i>
   <form id="controls" class="row">
     <button type="button" id="back" title="Back (left arrow)" aria-label="Back" disabled><svg viewBox="0 0 16 16"><path d="M13 8H3M7 4 3 8l4 4"/></svg></button>
-    <div id="name" class="box"><input id="seed" autocomplete="off" spellcheck="false" maxlength="120" aria-label="Seed"><button id="go" title="Draw this seed" aria-label="Draw this seed" hidden><svg viewBox="0 0 16 16"><path d="M13 3v6H4M7 6 4 9l3 3"/></svg></button><button type="button" id="star" title="Star this one (S)" aria-label="Star this one" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg></button></div>
+    <div id="name" class="box"><input id="seed" autocomplete="off" spellcheck="false" maxlength="200" aria-label="Seed"><button id="go" title="Draw this seed" aria-label="Draw this seed" hidden><svg viewBox="0 0 16 16"><path d="M13 3v6H4M7 6 4 9l3 3"/></svg></button><button type="button" id="star" title="Star this one (S)" aria-label="Star this one" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg></button></div>
     <button type="button" id="random" title="New seed (right arrow)">New</button>
     <button type="button" id="grid" title="Grid (G)" aria-label="Grid" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z"/></svg></button>
     <button type="button" id="winners" title="Winners (W)" aria-label="Winners" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg><span id="tally">0</span></button>
   </form>
   <div id="scene" class="row">
-    <label class="box pick" id="style-box" title="Style"><select id="style" aria-label="Style"><option value="seed">Any style</option><option value="plate">Plate</option><option value="vista">Vista</option><option value="spiro">Spiro</option><option value="freakout">Freakout</option></select></label>
+    <label class="box pick" id="style-box" title="Style"><select id="style" aria-label="Style"><option value="seed">Any style</option><option value="plate">Plate</option><option value="chart">Chart</option><option value="vista">Vista</option><option value="spiro">Spiro</option><option value="freakout">Freakout</option></select></label>
     <label class="box pick" id="count-box" title="Thumbnails per grid" hidden><select id="count" aria-label="Thumbnails per grid"><option>12</option><option selected>48</option><option>120</option></select></label>
     <button type="button" id="copy" title="Copy the list. Paste a list here to bring it back." hidden>Copy</button>
-    <label class="box pick" title="Raster finish. Not used in an SVG."><select id="finish" aria-label="Raster finish"><option value="print">Print</option><option value="flat">Flat</option><option value="worn">Worn</option><option value="misprint">Misprint</option><option value="tape">Tape</option><option value="copier">Copier</option></select></label>
+    <button type="button" id="mutate" title="A grid of near relatives (M)">Mutate</button>
+    <label class="box pick" title="Raster finish. Not used in an SVG."><select id="finish" aria-label="Raster finish"><option value="print">Print</option><option value="flat">Flat</option><option value="copier">Copier</option><option value="coarse">Coarse</option><option value="edges">Edges</option></select></label>
     <label class="box pick" title="PNG size in pixels, or SVG with layers"><select id="size" aria-label="Export size"><option>1200</option><option selected>3000</option><option value="6000">6000 !</option><option value="svg">SVG</option></select></label>
     <button type="button" id="save" title="Download"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><span id="save-text"></span></button>
   </div>
@@ -78,16 +80,22 @@
 <script id="engine">
 const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.5', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.6', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
+  // A seed ending in `alt 12` is a relative of the seed before it, and `alt 12 alt 7` a relative of that.
+  // Relatives make the same choices in the same order. Measurements drift; now and then a choice is
+  // made again. The last digit of the number sets how far: 0 to 3 close, 4 to 7 looser, 8 and 9 wild.
+  const family = seed => { let s = seed.trim().toLowerCase(), m; const alts = []; while ((m = s.match(/^(.+) alt (\d{1,6})$/))) { alts.unshift(+m[2]); s = m[1]; } return { root: s, alts }; };
+  function dice(text) { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.codePointAt(0), 16777619); const f = () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; for (let i = 0; i < 4; i++) f(); return f; }
   function stream(seed, part) {
-    let h = 2166136261; for (const c of (seed.trim().toLowerCase() + '/' + part)) h = Math.imul(h ^ c.codePointAt(0), 16777619);
-    const f = () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-    for (let i = 0; i < 4; i++) f();
-    const r = { f, range: (a, b) => a + (b - a) * f(), int: (a, b) => a + floor(f() * (b - a + 1)), pick: a => a[floor(f() * a.length)], chance: p => f() < p, sign: () => f() < .5 ? -1 : 1 };
-    r.shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = floor(f() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const { root, alts } = family(seed), base = dice(root + '/' + part); let trail = root;
+    const drift = alts.map(n => { trail += ' alt ' + n; const d = n % 10; return { f: dice(trail + '/' + part), far: d < 4 ? .035 : d < 8 ? .09 : .16, turn: d < 4 ? .004 : d < 8 ? .02 : .07 }; });
+    const draw = loose => { let v = base(); for (const { f, far, turn } of drift) { const a = f(), b = f(), c = f(); if (a < turn) v = b; else if (loose) { v += (b + c - 1) * far; v = v < 0 ? -v : v >= 1 ? 1.999999 - v : v; } } return v; };
+    const f = () => draw(true), pickf = () => draw(false);
+    const r = { f, range: (a, b) => a + (b - a) * f(), int: (a, b) => a + floor(pickf() * (b - a + 1)), pick: a => a[floor(pickf() * a.length)], chance: p => pickf() < p, sign: () => pickf() < .5 ? -1 : 1 };
+    r.shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = floor(pickf() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     return r;
   }
 
@@ -130,6 +138,11 @@ const Quadrat = (() => {
       flood: i => both(i, false, x => x.fillRect(-1, -1, 3, 3)),
       clip: (path, go, rule = 'nonzero') => { for (const x of [A, B]) { x.save(); x.clip(path, rule); } go(); for (const x of [A, B]) x.restore(); },
       move: (m, go) => { for (const x of [A, B]) { x.save(); x.transform(...m); } go(); for (const x of [A, B]) x.restore(); },
+      // One square, drawn once and laid down many times. Each place is a matrix from the unit square.
+      tile(cell, places, go) {
+        const t = A.getTransform(), n = max(2, Math.ceil(cell * hypot(t.a, t.b))), sub = [0, 1].map(() => { const x = new OffscreenCanvas(n, n).getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, n, n); x.setTransform(n, 0, 0, n, 0, 0); return x; }), o = .6 / n; go(pen(...sub, { W: n, H: n, x0: 0, y0: 0, S: n }));
+        [A, B].forEach((x, i) => { x.globalCompositeOperation = 'source-over'; for (const m of places) { x.save(); x.transform(...m); x.drawImage(sub[i].canvas, -o, -o, 1 + 2 * o, 1 + 2 * o); x.restore(); } });
+      },
       // A picture made of bands: f(x, y) gives a height, inks says which ink each whole step gets.
       field(f, inks) {
         const { W, H, x0, y0, S } = view, a = new ImageData(W, H), b = new ImageData(W, H), n = inks.length, t = A.getTransform().inverse(); let up = new Float32Array(W + 1), row = new Float32Array(W + 1);
@@ -574,66 +587,163 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
 
   // Accidents. The picture is finished properly, then something is done to it and nobody says so.
   function accident(steps, r) {
-    const all = p => steps.forEach(f => f(p)), out = [...steps], add = (name, q, m) => { const f = p => p.clip(q, () => p.move(m, () => all(p))); f.part = name; out.push(f); }, kind = r.pick(['strip', 'strips', 'tile', 'tiles', 'window', 'window', 'fold', 'drop']);
+    const all = p => steps.forEach(f => f(p)), out = [...steps], add = (name, q, m) => { const f = p => p.clip(q, () => p.move(m, () => all(p))); f.part = name; out.push(f); }, kind = r.pick(['strip', 'strip', 'strips', 'strips', 'tile', 'tiles', 'tiles', 'window', 'window', 'fold', 'fold', 'drop']);
     if (kind === 'strip') { const v = r.chance(.5), a = r.range(.15, .7), w = r.range(.04, .2), d = r.sign() * r.range(.08, .35); add('Slipped strip', v ? rect(a, -.1, w, 1.2) : rect(-.1, a, 1.2, w), v ? [1, 0, 0, 1, 0, d] : [1, 0, 0, 1, d, 0]); }
     if (kind === 'strips') { const v = r.chance(.5), n = r.pick([4, 6, 8]), d = r.sign() * r.range(.05, .16), q = new Path(); for (let i = 0; i < n; i++) if (i % 2) v ? q.rect(i / n, -.1, 1 / n, 1.2) : q.rect(-.1, i / n, 1.2, 1 / n); add('Slipped strips', q, v ? [1, 0, 0, 1, 0, d] : [1, 0, 0, 1, d, 0]); }
     if (kind === 'tile' || kind === 'tiles') { const n = r.pick([2, 3, 4]), done = new Set(), m = kind === 'tile' ? 1 : r.int(2, 3); while (done.size < m) done.add(r.int(0, n * n - 1)); for (const k of done) { const i = k % n, j = k / n | 0, x = (i + .5) / n, y = (j + .5) / n; add('Turned square', rect(i / n, j / n, 1 / n, 1 / n), r.pick([[0, 1, -1, 0, x + y, y - x], [-1, 0, 0, -1, 2 * x, 2 * y], [0, -1, 1, 0, x - y, x + y]])); } }
     if (kind === 'window') { const x = r.range(.25, .75), y = r.range(.25, .75), d = r.range(.12, .26), z = r.pick([.4, 2.5, 4, 3]), u = r.range(.3, .7), v = r.range(.3, .7); add('Window', r.chance(.5) ? disc(x, y, d) : rect(x - d, y - d, 2 * d, 2 * d), [z, 0, 0, z, x - z * u, y - z * v]); }
     if (kind === 'fold') { const v = r.chance(.5); add('Other half', v ? rect(.5, -.1, .6, 1.2) : rect(-.1, .5, 1.2, .6), v ? [1, 0, 0, -1, 0, 1] : [-1, 0, 0, 1, 1, 0]); }
-    if (kind === 'drop') { const x = r.range(.2, .6), y = r.range(.1, .4), d = r.range(.16, .3), a = r.range(.1, .5) * r.sign(), dx = r.range(.05, .2), dy = r.range(.12, .3), cx = x + d / 2, cy = y + d / 2, c = cos(a), s = sin(a), m = [c, s, -s, c, cx + dx - (c * cx - s * cy), cy + dy - (s * cx + c * cy)], hole = rect(x, y, d, d), piece = new Path(); piece.addPath(hole, new DOMMatrix(m)); const f = p => p.fill(hole, -1); f.part = 'Hole'; out.push(f); add('Fallen piece', piece, m); }
+    if (kind === 'drop') { const x = r.range(.2, .6), y = r.range(.1, .4), d = r.range(.16, .3), a = r.range(.1, .5) * r.sign(), dx = r.range(.05, .2), dy = r.range(.12, .3), cx = x + d / 2, cy = y + d / 2, c = cos(a), s = sin(a), m = [c, s, -s, c, cx + dx - (c * cx - s * cy), cy + dy - (s * cx + c * cy)], hole = rect(x, y, d, d), piece = new Path(); piece.addPath(hole, new DOMMatrix(m)); const gone = r.pick([-1, 0, 1, 2, 4]), f = p => p.fill(hole, gone); f.part = 'Hole'; out.push(f); add('Fallen piece', piece, m); }
     return out;
   }
 
+  // Chart: maps and plots of places and events that did not happen. The numbers
+  // mostly come from the surface under them, but nobody should navigate by this.
+  const GLYPHS = { 0: [[0, 0, .6, 0, .6, 1, 0, 1, 0, 0]], 1: [[.1, .15, .3, 0, .3, 1]], 2: [[0, 0, .6, 0, .6, .5, 0, .5, 0, 1, .6, 1]], 3: [[0, 0, .6, 0, .6, 1, 0, 1], [.1, .5, .6, .5]], 4: [[0, 0, 0, .55, .6, .55], [.45, .25, .45, 1]], 5: [[.6, 0, 0, 0, 0, .45, .6, .45, .6, 1, 0, 1]], 6: [[.6, 0, 0, 0, 0, 1, .6, 1, .6, .5, 0, .5]], 7: [[0, 0, .6, 0, .2, 1]], 8: [[0, 0, .6, 0, .6, 1, 0, 1, 0, 0], [0, .5, .6, .5]], 9: [[.6, .5, 0, .5, 0, 0, .6, 0, .6, 1, 0, 1]] }; // plotter numerals
+  const figures = (path, n, x, y, h) => { const t = String(abs(round(n))), w = t.length * h * .85 - h * .25; [...t].forEach((d, i) => { for (const g of GLYPHS[d]) for (let k = 0; k < g.length; k += 2) path[k ? 'lineTo' : 'moveTo'](x - w / 2 + i * h * .85 + g[k] * h, y - h / 2 + g[k + 1] * h); }); return w; };
+  function lattice(r) { const G = [...Array(1024)].map(() => r.f() * 2 - 1); return (x, y) => { const i = floor(x), j = floor(y), a = smooth(x - i), b = smooth(y - j), g = (u, v) => G[(Math.imul(u, 73) + Math.imul(v, 179)) & 1023]; return mix(mix(g(i, j), g(i + 1, j), a), mix(g(i, j + 1), g(i + 1, j + 1), a), b); }; }
+  function terrain(r, T, calm) { // height 0 to 1. Now and then something with corners is under it
+    const n = lattice(r), f = r.range(1.6, 3.6) * (calm ? .7 : 1), oct = calm ? 2 : r.int(3, 5), ridged = !calm && r.chance(.35), warp = r.range(0, .5), ox = r.range(0, 40), oy = r.range(0, 40), odd = r.chance(calm ? .15 : .4) ? r.pick(['square', 'disc', 'steps', 'trench']) : null, ax = r.range(.3, .7), ay = r.range(.3, .7), q = r.range(.1, .24), a = r.pick([0, 0, r.range(0, PI)]), ca = cos(a), sa = sin(a), lift = r.range(.25, .6) * r.sign();
+    const raw = (x, y) => { const u = x * f + ox + warp * n(x * 2 + 9, y * 2), v = y * f + oy + warp * n(x * 2, y * 2 + 9); let s = 0, k = 1, m = 1; for (let i = 0; i < oct; i++) { const w = n(u * m, v * m); s += (ridged ? .6 - abs(w) * 1.6 : w) * k; k *= .46; m *= 2.03; }
+      if (odd) { const X = (x - ax) * ca + (y - ay) * sa, Y = (y - ay) * ca - (x - ax) * sa, d = odd === 'disc' ? hypot(X, Y) : odd === 'trench' ? abs(X) * 2.4 : max(abs(X), abs(Y)), e = clamp((q - d) / .02 + .5); s = odd === 'steps' ? s + lift * Math.ceil(clamp(1 - d / q) * 4) / 4 * 1.6 : mix(s, lift * 1.8, smooth(e) * (odd === 'trench' ? .8 : .92)); } return s; };
+    let lo = 9, hi = -9; for (let j = 0; j <= 40; j++) for (let i = 0; i <= 40; i++) { const v = raw(i / 40, j / 40); lo = min(lo, v); hi = max(hi, v); } return (x, y) => (raw(x, y) - lo) / (hi - lo);
+  }
+  function sheet(z, N = 340) { // one reading of the surface, many lines from it
+    const lo = -.02, d = 1.04 / (N - 1), v = new Float32Array(N * N); for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) v[k++] = z(lo + i * d, lo + j * d); const h = new Float32Array(N * N);
+    return (L, below) => { for (let k = 0; k < h.length; k++) { const x = k % N, y = k / N | 0; h[k] = !x || !y || x === N - 1 || y === N - 1 ? -1e-6 : ((below ? L - v[k] : v[k] - L) || 1e-9); } return outline(h, N, lo, d); };
+  }
+  const along = (pts, step) => { const out = []; let need = step / 2; for (let i = 1; i < pts.length; i++) { const [a, b] = pts[i - 1], [c, d] = pts[i], l = hypot(c - a, d - b); let at = need; while (at < l) { out.push([a + (c - a) * at / l, b + (d - b) * at / l, atan2(d - b, c - a)]); at += step; } need = at - l; } return out; };
+  const ramble = (r, n = 5, wild = .28) => { const a = r.range(0, TAU), p = []; for (let i = 0; i <= n; i++) { const t = i / n * 1.5 - .75, w = r.range(-wild, wild); p.push([.5 + t * cos(a) - w * sin(a), .5 + t * sin(a) + w * cos(a)]); } const q = []; for (let i = 0; i < n; i++) for (let k = 0; k < 24; k++) { const t = k / 24, g = j => p[clamp(i + j, 0, n)], c = d => .5 * (2 * g(0)[d] + (g(1)[d] - g(-1)[d]) * t + (2 * g(-1)[d] - 5 * g(0)[d] + 4 * g(1)[d] - g(2)[d]) * t * t + (3 * g(0)[d] - g(-1)[d] - 3 * g(1)[d] + g(2)[d]) * t ** 3); q.push([c(0), c(1)]); } return q; };
+
+  const charts = {
+    topo(k) { const { r, T, on, C, w } = k, z = terrain(r, T), at = sheet(z), n = round(mix(14, 38, T.density)), wet = r.chance(.55) ? r.range(.18, .42) : -1, tint = r.pick(['none', 'none', 'bands', 'high']);
+      if (tint === 'bands') { const L = [.3, .45, .6, .75, .88], c = r.shuffle([C.wash, C.wash2, C.ground, C.hot, C.wash]); L.forEach((l, i) => { const q = at(l); on('Relief', p => p.fill(q, c[i], false, 'evenodd')); }); } if (tint === 'high') { const q = at(r.range(.6, .8)); on('High ground', p => p.fill(q, C.hot, false, 'evenodd')); }
+      const thin = new Path(), bold = new Path(), tags = new Path(), gaps = new Path(), h = .013; for (let i = 1; i < n; i++) { const L = i / n; if (L < wet) continue; const q = at(L), big = i % 5 === 0; (big ? bold : thin).addPath(q); if (big && q.log) { const s = q.log.filter(o => o[0] === 'L' && o[1] > .1 && o[1] < .9 && o[2] > .1 && o[2] < .9); for (let t = 0; t < 2 && s.length; t++) { const o = r.pick(s), wide = figures(tags, i * 20, o[1], o[2], h); gaps.addPath(rect(o[1] - wide / 2 - .004, o[2] - h * .8, wide + .008, h * 1.6)); } } }
+      on('Contours', p => p.stroke(thin, C.soft, w * .7)); on('Index contours', p => p.stroke(bold, C.line, w * 1.5));
+      if (wet > 0) { const q = at(wet, true), a = hatch([0, 0, 1, 1], .0075, 0), solid = r.chance(.5); on('Water', p => { p.fill(q, solid ? C.sea : C.ground, false, 'evenodd'); if (!solid) p.clip(q, () => p.stroke(a, C.soft, w * .7), 'evenodd'); p.stroke(q, C.line, w * 1.4); }); }
+      on('Figures', p => { p.fill(gaps, tint === 'bands' ? C.wash : C.ground); p.stroke(tags, C.line, w * .8); });
+      const peaks = [], X = new Path(), N = new Path(); for (let j = 1; j < 24; j++) for (let i = 1; i < 24; i++) { const v = z(i / 24, j / 24); if (v > .6 && [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].every(([a, b]) => z((i + a) / 24, (j + b) / 24) < v)) peaks.push([i / 24, j / 24, v]); } for (const [x, y, v] of peaks) { X.addPath(poly([[x, y - .009], [x + .008, y + .005], [x - .008, y + .005]])); figures(N, v * n * 20, x + .032, y, .014); } on('Summits', p => { p.fill(X, C.line); p.stroke(N, C.line, w); }); },
+
+    weather(k) { const { r, T, on, C, w } = k, z = terrain(r, T, true), at = sheet(z, 260), n = round(mix(9, 20, T.density)), iso = new Path(), tags = new Path(), gaps = new Path(), rain = at(r.range(.18, .4), true), drops = hatch([0, 0, 1, 1], .011, PI / 3), dense = r.chance(.35);
+      on('Rain', p => { if (dense) p.fill(rain, C.wash, false, 'evenodd'); p.clip(rain, () => p.stroke(drops, C.soft, w), 'evenodd'); });
+      for (let i = 1; i < n; i++) { const q = at(i / n); iso.addPath(q); const s = q.log.filter(o => o[0] === 'L' && o[1] > .08 && o[1] < .92 && o[2] > .08 && o[2] < .92); if (s.length) { const o = r.pick(s), W = figures(tags, 960 + i * 4, o[1], o[2], .016); gaps.addPath(rect(o[1] - W / 2 - .006, o[2] - .014, W + .012, .028)); } } on('Isobars', p => p.stroke(iso, C.line, w * 1.3));
+      const barbs = new Path(), eyes = new Path(), full = new Path(), g = r.int(7, 13); for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) { const x = (i + .5) / g, y = (j + .5) / g, e = .01, dx = (z(x + e, y) - z(x - e, y)) / (2 * e), dy = (z(x, y + e) - z(x, y - e)) / (2 * e), a = atan2(dy, dx) + PI / 2 + .3, m = min(6, round(hypot(dx, dy) * 2.2)), l = .52 / g; (z(x, y) < .45 ? full : eyes).addPath(disc(x, y, .0055)); if (!m) continue; barbs.moveTo(x, y); barbs.lineTo(x + l * cos(a), y + l * sin(a)); for (let b = 0; b < m; b++) { const t = l * (1 - b * .16), u = x + t * cos(a), v = y + t * sin(a); barbs.moveTo(u, v); barbs.lineTo(u + l * .36 * cos(a + 1.15), v + l * .36 * sin(a + 1.15)); } }
+      on('Wind', p => { p.stroke(barbs, C.line, w); p.fill(join(eyes, full), C.ground); p.fill(full, C.line); p.stroke(eyes, C.line, w); });
+      for (let f = 0, m = r.int(1, 3); f < m; f++) { const pts = ramble(r), line = open(pts), sort = r.pick(['cold', 'warm', 'both']), teeth = new Path(), s = r.sign(), q = .017; along(pts, .062).forEach(([x, y, a], i) => { if (sort === 'cold' || sort === 'both' && i % 2) teeth.addPath(poly([[x - q * cos(a), y - q * sin(a)], [x + q * cos(a), y + q * sin(a)], [x - s * q * 1.6 * sin(a), y + s * q * 1.6 * cos(a)]])); else { const c = new Path(); s > 0 ? c.arc(x, y, q, a, a + PI) : c.arc(x, y, q, a + PI, a + TAU); c.closePath(); teeth.addPath(c); } }); on('Front', p => { p.stroke(line, C.hot, w * 3); p.fill(teeth, C.hot); }); }
+      on('Pressure', p => { p.fill(gaps, C.ground); p.stroke(tags, C.line, w); }); },
+
+    nautical(k) { const { r, T, on, C, w } = k, z = terrain(r, T), at = sheet(z), sea = r.range(.45, .68), land = at(sea), lines = new Path(), m = r.int(3, 7), deep = at(sea * r.range(.35, .55), true);
+      on('Deep water', p => p.fill(deep, C.wash, false, 'evenodd')); for (let i = 1; i <= m; i++) lines.addPath(at(sea - .012 * i * (1 + i * .16)));
+      if (r.chance(.65)) { const web = new Path(), hub = [r.range(.3, .7), r.range(.3, .7)], R = r.range(.3, .5), nodes = [hub]; for (let i = 0; i < 16; i++) nodes.push([hub[0] + R * cos(i * PI / 8), hub[1] + R * sin(i * PI / 8)]); nodes.forEach(([x, y], j) => { const c = j ? 8 : 16; for (let i = 0; i < c; i++) { const a = i / c * PI + (j % 2 ? 0 : PI / 32) * (j ? 1 : 0); web.moveTo(x - 2 * cos(a), y - 2 * sin(a)); web.lineTo(x + 2 * cos(a), y + 2 * sin(a)); } }); on('Bearings', p => p.stroke(web, C.soft, w * .5)); }
+      on('Shoals', p => p.stroke(lines, C.soft, w * .7)); on('Land', p => { p.fill(land, C.land, false, 'evenodd'); p.stroke(land, C.line, w * 1.8); });
+      const N = new Path(), g = round(mix(13, 24, T.density)); for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) { const x = (i + .5 + (j % 2) * .5) / g, y = (j + .5) / g, d = sea - z(x, y); if (d > .035 && x < .985) figures(N, d * 180, x, y, .0115); } on('Soundings', p => p.stroke(N, C.line, w * .75));
+      const [x, y] = [r.range(.2, .8), r.range(.2, .8)], q = r.range(.07, .14), rose = new Path(); rose.addPath(disc(x, y, q)); rose.addPath(disc(x, y, q * .74)); for (let i = 0; i < 72; i++) for (const [o, l] of [[q, i % 9 ? i % 3 ? .06 : .1 : .17], ...(i % 2 ? [] : [[q * .74, i % 6 ? .06 : .12]])]) { const a = i / 72 * TAU + (o === q ? 0 : .13); rose.moveTo(x + o * cos(a), y + o * sin(a)); rose.lineTo(x + (o - l * q) * cos(a), y + (o - l * q) * sin(a)); } on('Compass', p => p.stroke(rose, C.hot, w));
+      const legs = [[r.range(0, .3), r.range(0, 1)]]; for (let i = 0; i < r.int(3, 6); i++) { const [a, b] = legs.at(-1); legs.push([a + r.range(.08, .3), clamp(b + r.range(-.35, .35), .05, .95)]); } const track = new Path(), stops = new Path(); legs.forEach(([a, b], i) => { stops.addPath(disc(a, b, .007)); if (i) track.addPath(dashes(...legs[i - 1], a, b, .014, .007)); }); on('Track', p => { p.stroke(track, C.hot, w * 1.8); p.fill(stops, C.hot); }); },
+
+    currents(k) { const { r, T, on, C, w } = k, z = terrain(r, T, true), g = round(mix(20, 44, T.density)), slow = new Path(), fast = new Path(), heads = new Path(), taken = new Uint8Array(10000), len = r.int(24, 90), solid = [r.range(.25, .75), r.range(.25, .75), r.range(.05, .16)];
+      const vel = (x, y) => { const e = .004, u = z(x, y + e) - z(x, y - e), v = z(x - e, y) - z(x + e, y); return [u / (2 * e), v / (2 * e)]; }; for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) { let x = (i + .5 + (j % 2) * .5) / g, y = (j + .5) / g; const pts = [[x, y]]; let sp = 0; for (let t = 0; t < len; t++) { const [u, v] = vel(x, y), m = hypot(u, v) || 1; sp += m; x += u / m * .006; y += v / m * .006; const c = clamp(floor(x * 100), 0, 99) + 100 * clamp(floor(y * 100), 0, 99); if (t > 3 && taken[c] > 2 || x < -.05 || x > 1.05 || y < -.05 || y > 1.05) break; if (t % 3 === 0) taken[c]++; pts.push([x, y]); } if (pts.length < 8) continue; const strong = sp / pts.length > 1.5; (strong ? fast : slow).addPath(open(pts)); const [a, b] = pts.at(-1), [c, d] = pts.at(-3), an = atan2(b - d, a - c), q = strong ? .009 : .006; heads.addPath(poly([[a + q * cos(an), b + q * sin(an)], [a + q * cos(an + 2.5), b + q * sin(an + 2.5)], [a + q * cos(an - 2.5), b + q * sin(an - 2.5)]])); }
+      on('Slow', p => p.stroke(slow, C.soft, w)); on('Fast', p => { p.stroke(fast, C.line, w * 2); p.fill(heads, C.line); }); if (r.chance(.6)) { const q = r.chance(.5) ? disc(...solid) : rect(solid[0] - solid[2], solid[1] - solid[2], solid[2] * 2, solid[2] * 2); on('Station', p => { p.fill(q, C.hot); p.stroke(q, C.line, w * 2); }); } },
+
+    tremor(k) { const { r, T, on, C, w } = k, dots = new Path(), rings = new Path(), hot = new Path(), faults = r.int(1, 3); for (let f = 0; f < faults; f++) { const pts = ramble(r, 5, .2), s = r.sign(), teeth = new Path(), q = .009; along(pts, .034).forEach(([x, y, a]) => teeth.addPath(poly([[x - q * cos(a), y - q * sin(a)], [x + q * cos(a), y + q * sin(a)], [x - s * q * 1.7 * sin(a), y + s * q * 1.7 * cos(a)]]))); const line = open(pts); on('Fault', p => { p.stroke(line, C.line, w * 2); p.fill(teeth, C.line); });
+        for (let i = 0, n = round(mix(120, 420, T.density)); i < n; i++) { const [x, y] = r.pick(pts), e = .07 * pow(r.f(), 1.5), a = r.range(0, TAU), m = .0018 * pow(max(r.f(), .004), -.62), c = [x + e * cos(a), y + e * sin(a), min(m, .11)]; (m > .034 ? hot : m > .0085 ? rings : dots).addPath(disc(...c)); } }
+      const g = r.int(4, 9), grid = new Path(); for (let i = 1; i < g; i++) { grid.moveTo(i / g, 0); grid.lineTo(i / g, 1); grid.moveTo(0, i / g); grid.lineTo(1, i / g); } on('Grid', p => p.stroke(grid, C.soft, w * .6)); on('Tremors', p => { p.fill(dots, C.line); p.stroke(rings, C.line, w); }); on('Events', p => { p.fill(hot, C.hot, true); p.stroke(hot, C.line, w); }); },
+
+    drum(k) { const { r, T, on, C, w } = k, n = round(mix(22, 64, T.density)), ev = [...Array(r.int(2, 6))].map(() => [r.int(1, n - 2), r.range(.05, .85), r.range(1.5, 13), r.range(.06, .5)]), a = [new Path(), new Path()], beat = r.range(140, 420), noise = lattice(r), dead = r.chance(.4) ? r.int(3, n - 3) : -1;
+      for (let j = 0; j < n; j++) { const y0 = (j + .5) / n, q = []; for (let i = 0; i <= 900; i++) { const x = i / 900; let v = .1 * noise(x * 260, j * 7) + .06 * sin(x * 40 + j); for (const [row, at, m, len] of ev) { const t = x - at + (j - row); if (t > 0 && t < 3) v += m * Math.exp(-t / len) * min(1, t / .008) * sin(t * beat) * (.55 + .45 * noise(t * 90, row)); } if (j === dead && x > .3) v = 0; q.push([x, y0 + v / n * .9]); } a[j % 2].addPath(open(q)); }
+      on('Record', p => { p.stroke(a[0], C.line, w * .9); p.stroke(a[1], C.soft, w * .9); }); const m = r.range(.1, .9), pin = open([[m, 0], [m, 1]]); on('Time', p => p.stroke(pin, C.hot, w * 2)); },
+
+    census(k) { const { r, T, on, C, w } = k, z = terrain(r, T, r.chance(.5)), n = round(mix(18, 52, T.density)), M = .06, S = 1 - 2 * M - .12, c = S / n, cells = new Path(), over = new Path(), rows = new Path(), form = r.pick(['square', 'disc', 'bar']), cut = r.range(.72, .9), sums = [[], []]; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = clamp(z((i + .5) / n, (j + .5) / n)), x = M + (i + .5) * c, y = M + (j + .5) * c, q = c * .48 * sqrt(v); sums[0][i] = (sums[0][i] || 0) + v; sums[1][j] = (sums[1][j] || 0) + v; (v > cut ? over : cells).addPath(form === 'disc' ? disc(x, y, q) : form === 'square' ? rect(x - q, y - q, 2 * q, 2 * q) : rect(x - c * .42, y + c * .46 - v * c * .92, c * .84, v * c * .92)); }
+      for (let i = 0; i < n; i++) { rows.rect(M + i * c + c * .15, 1 - M - .1 + .1 * (1 - sums[0][i] / n), c * .7, .1 * sums[0][i] / n); rows.rect(1 - M - .1, M + i * c + c * .15, .1 * sums[1][i] / n, c * .7); } on('Counts', p => p.fill(cells, C.line)); on('Exceptions', p => p.fill(over, C.hot)); on('Totals', p => p.fill(rows, C.soft)); },
+
+    routes(k) { const { r, T, on, C, w } = k, n = r.int(14, 46), P = [...Array(n)].map(() => [r.range(.04, .96), r.range(.04, .96), 0]), few = new Path(), many = new Path(), hubs = r.int(1, 4), lift = r.range(.15, .6) * r.sign(); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { if (i === j) continue; const hub = j < hubs; if (!(hub ? r.chance(.75) : r.chance(.02 + T.density * .06))) continue; const [a, b] = P[i], [c, d] = P[j]; P[i][2]++; P[j][2]++; const q = hub ? many : few; q.moveTo(a, b); q.quadraticCurveTo((a + c) / 2 - (d - b) * lift, (b + d) / 2 + (c - a) * lift, c, d); } const dots = join(...P.map(([x, y, m]) => disc(x, y, .003 + .0042 * sqrt(m)))), top = P.slice(0, hubs).map(([x, y, m]) => disc(x, y, .0042 * sqrt(m) * 2.6)), N = new Path(); P.forEach(([x, y, m]) => figures(N, m, x + .02 + .004 * sqrt(m), y - .014, .0115));
+      on('Minor routes', p => p.stroke(few, C.soft, w * .8)); on('Routes', p => p.stroke(many, C.line, w * .8)); on('Hubs', p => top.forEach(q => { p.fill(q, C.hot); p.stroke(q, C.line, w * 1.4); })); on('Places', p => p.fill(dots, C.line)); on('Figures', p => p.stroke(N, C.line, w * .7)); },
+
+    core(k) { const { r, T, on, C, w } = k, n = r.int(3, 8), m = r.int(6, 13), W = .9 / n * r.range(.35, .7), noise = lattice(r), th = [...Array(m)].map(() => r.range(.4, 1.6)), sum = th.reduce((a, b) => a + b), fault = r.int(1, n - 1), slip = r.chance(.6) ? r.range(.06, .2) * r.sign() : 0; const top = (i, j) => { let y = 0; for (let q = 0; q < j; q++) y += th[q] / sum; return .06 + .88 * clamp(y + .1 * noise(i * .7 + 3, j * .5) + (i >= fault ? slip : 0)); }, X = i => .05 + .9 * (i + .5) / n, fills = [0, 1, 2, 3, 4, 5].map(() => new Path()), box = new Path(), ties = new Path(), kind = th.map((_, j) => r.int(0, 5));
+      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = top(i, j), b = j === m - 1 ? .94 : top(i, j + 1); if (b - a < .002) continue; const q = rect(X(i) - W / 2, a, W, b - a); fills[kind[j]].addPath(q); box.addPath(q); if (i < n - 1) ties.addPath(dashes(X(i) + W / 2, a, X(i + 1) - W / 2, top(i + 1, j), .012, .007)); }
+      const h1 = hatch([0, 0, 1, 1], .0085), h2 = hatch([0, 0, 1, 1], .0085, -PI / 4), h3 = hatch([0, 0, 1, 1], .006, 0), pts = screen([0, 0, 1, 1], () => .12, { pitch: .013 }); on('Ties', p => p.stroke(ties, C.soft, w)); on('Cores', p => { p.fill(box, C.ground); p.fill(fills[0], C.line); p.fill(fills[1], C.hot); p.clip(fills[2], () => p.stroke(h1, C.line, w)); p.clip(fills[3], () => { p.stroke(h1, C.soft, w); p.stroke(h2, C.soft, w); }); p.clip(fills[4], () => p.stroke(h3, C.line, w)); p.clip(fills[5], () => p.fill(pts, C.line)); p.stroke(box, C.line, w * 1.3); }); },
+  };
+
+  styles.chart = (r, T) => {
+    const { steps, add, part } = stack('Stock'), hot = r.pick([1, 1, 2, 2]), other = hot === 1 ? 2 : 1, C = r.pick([
+      { ground: -1, wash: 4, wash2: 3, sea: other, land: r.pick([4, 3, hot]), line: 0, soft: r.pick([0, other, other]), hot }, { ground: -1, wash: 4, wash2: 3, sea: 3, land: 0, line: 0, soft: other, hot }, { ground: 4, wash: -1, wash2: 3, sea: other, land: -1, line: 0, soft: r.pick([0, other]), hot },
+      { ground: 0, wash: 1, wash2: 2, sea: other, land: r.pick([other, -1]), line: -1, soft: r.pick([3, 4]), hot: r.pick([2, 3]) }, { ground: other, wash: 0, wash2: hot, sea: 0, land: r.pick([0, 4]), line: -1, soft: 4, hot: r.pick([0, 3]) }]);
+    if (C.land === -1 && C.line === -1) C.line = 4; const kind = r.pick(['topo', 'topo', 'topo', 'weather', 'weather', 'nautical', 'nautical', 'nautical', 'currents', 'tremor', 'drum', 'census', 'routes', 'core']), w = mix(.0019, .0012, T.density), held = Path; add(p => p.flood(C.ground));
+    const framed = r.chance(.45), m = r.range(.05, .1), F = framed ? rect(m, m, 1 - 2 * m, 1 - 2 * m) : null, crop = r.chance(.3) ? r.range(1.5, 2.6) : 1, cx = r.range(.25, .75), cy = r.range(.25, .75), s = framed ? 1 - 2 * m : 1, M = framed && crop === 1 ? [s, 0, 0, s, m, m] : crop > 1 ? [crop, 0, 0, crop, .5 - crop * cx, .5 - crop * cy] : null;
+    const on = (name, go) => { part(name); const g = M ? p => p.move(M, () => go(p)) : go; add(F ? p => p.clip(F, () => g(p)) : g); };
+    Path = Tracer; try { charts[kind]({ r, T, on, C, w: w / sqrt(crop) }); } finally { Path = held; } // the lines are read back to place figures on them
+    if (framed) { part('Border'); const n = r.pick([10, 16, 20, 25]), z = new Path(), t = .009, a = m - t * 1.5, S = 1 - 2 * a; for (let i = 0; i < n; i++) if (i % 2) for (const e of [[a + S * i / n, a, S / n, t], [a + S * i / n, 1 - a - t, S / n, t], [a, a + S * i / n, t, S / n], [1 - a - t, a + S * i / n, t, S / n]]) z.rect(...e); const o = join(rect(a, a, S, S), rect(a + t, a + t, S - 2 * t, S - 2 * t)); add(p => { p.fill(z, C.line); p.stroke(o, C.line, .0014); }); }
+    return steps;
+  };
+
+
+  // ---- how close to stand. Most pictures are better as a detail or a pattern than as a scene.
+  const VIEWS = { vista: [.22, .5, .28], plate: [.4, .38, .22], chart: [.36, .42, .22], spiro: [.42, .42, .16], freakout: [.6, .22, .18] };
+  function busy(steps, palette, side, r) { // of a dozen places to look, the one with most going on
+    const n = 96, d = print({ steps, palette, finish: 'flat', slip: Array(6).fill([0, 0]), salt: 1 }, n).data, E = new Float32Array(n * n); for (let y = 0; y < n - 1; y++) for (let x = 0; x < n - 1; x++) { const k = (y * n + x) * 4; E[y * n + x] = min(120, abs(d[k] - d[k + 4]) + abs(d[k + 1] - d[k + 5])) + min(120, abs(d[k] - d[k + n * 4]) + abs(d[k + 1] - d[k + n * 4 + 1])); }
+    let best = null, top = -1; const w = max(3, round(side * n)); for (let i = 0; i < 12; i++) { const x = r.f() * (1 - side), y = r.f() * (1 - side), X = floor(x * n), Y = floor(y * n); let s = 0; for (let b = Y; b < min(n, Y + w); b++) for (let a = X; a < min(n, X + w); a++) s += E[b * n + a]; if (s > top) { top = s; best = [x, y]; } } return best;
+  }
+  function look(steps, style, palette, r) {
+    const [whole, near] = VIEWS[style], v = r.f(), all = p => steps.forEach(f => f(p)); if (v < whole) return steps;
+    if (v < whole + near) { const side = 1 / r.pick([2.2, 3, 3, 4.2, 6, 9]), [x, y] = busy(steps, palette, side, r), z = 1 / side, t = r.pick([0, 0, 0, 1]), M = t ? [0, z, -z, 0, z * (y + side), -z * x] : [z, 0, 0, z, -z * x, -z * y]; return steps.map(f => { const g = p => p.move(M, () => f(p)); g.part = f.part; return g; }); }
+    const side = 1 / r.pick([1, 1.6, 2.4, 3.4, 5]), [x, y] = side === 1 ? [0, 0] : busy(steps, palette, side, r), n = r.pick([2, 3, 3, 4, 4, 5, 6, 8]), rule = r.pick(['shift', 'mirror', 'mirror', 'spin', 'spin', 'half', 'lost']), c = 1 / n, places = [], odd = r.int(0, n * n - 1), z = 1 / side;
+    const turn = (a, X, Y) => a === 0 ? [c, 0, 0, c, X, Y] : a === 1 ? [0, c, -c, 0, X + c, Y] : a === 2 ? [-c, 0, 0, -c, X + c, Y + c] : [0, -c, c, 0, X, Y + c];
+    for (let j = 0; j < n; j++) for (let i = rule === 'half' ? -1 : 0; i < n; i++) { const X = i * c + (rule === 'half' && j % 2 ? c / 2 : 0), Y = j * c; places.push(rule === 'mirror' ? [i % 2 ? -c : c, 0, 0, j % 2 ? -c : c, X + (i % 2 ? c : 0), Y + (j % 2 ? c : 0)] : turn(rule === 'spin' ? (i % 2 ? j % 2 ? 2 : 1 : j % 2 ? 3 : 0) : rule === 'lost' && j * n + i === odd ? 1 : 0, X, Y)); }
+    const f = p => p.tile(c, places, q => q.move([z, 0, 0, z, -z * x, -z * y], () => steps.forEach(g => g(q)))); f.part = 'Repeat'; return [f];
+  }
 
   // ---- plan and print
-  const STYLES = ['plate', 'vista', 'spiro', 'freakout'];
+  const STYLES = ['plate', 'chart', 'vista', 'spiro', 'freakout'];
   // What a picture is made from. `traits` run 0 to 1 and come from the seed for now; a sound
   // file can supply them instead without the styles knowing the difference.
-  function settle({ seed, style, palette }) { // the seed decides whatever was left open
-    const r = stream(seed, 'plan'), a = r.pick(['plate', 'plate', 'plate', 'plate', 'vista', 'vista', 'vista', 'spiro', 'spiro', 'freakout']), b = r.pick(r.chance(.78) ? DRY : Object.keys(PALETTES).slice(DRY.length)); return { seed, style: styles[style] ? style : a, palette: PALETTES[palette] ? palette : b };
+  function settle({ seed, style, palette }) { // the seed decides whatever was left open. Relatives keep the style; one in five changes its colors
+    const { root, alts } = family(seed), r = stream(root, 'plan'), a = r.pick(['plate', 'plate', 'plate', 'chart', 'chart', 'chart', 'chart', 'vista', 'vista', 'spiro', 'spiro', 'freakout']), inks = q => q.pick(q.chance(.78) ? DRY : Object.keys(PALETTES).slice(DRY.length)); let b = inks(r), trail = root;
+    for (const n of alts) { trail += ' alt ' + n; const q = stream(trail.replace(/ alt /g, ' kin '), 'inks'); if (q.chance(.2)) b = inks(q); } return { seed, style: styles[style] ? style : a, palette: PALETTES[palette] ? palette : b };
   }
   function plan({ seed, style, palette, traits = {}, finish = 'print' }) {
     ({ style, palette } = settle({ seed, style, palette })); const t = stream(seed, 'traits'), T = {};
     for (const k of ['energy', 'density', 'weight']) { const v = t.f(); T[k] = clamp(traits[k] ?? v); }
-    let steps = styles[style](stream(seed, style), T); const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); if (ac.chance(.32)) steps = accident(steps, ac);
+    let steps = styles[style](stream(seed, style), T); const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); if (ac.chance(.32)) steps = accident(steps, ac); steps = look(steps, style, palette, stream(seed, 'view'));
     if (frame < .1) { const m = fr.range(.035, .06), q = join(rect(-1, -1, 3, 3)); q.roundRect(m, m, 1 - 2 * m, 1 - 2 * m, 0); const f = p => p.fill(q, -1, false, 'evenodd'); f.part = 'Frame'; steps.push(f); }
     const pr = stream(seed, 'press'), slip = [...Array(6)].map((_, i) => { const a = pr.range(0, TAU), d = i ? pr.range(.0002, .0011) : 0; return [cos(a) * d, sin(a) * d]; });
     return { seed, style, palette, finish: FINISHES.includes(finish) ? finish : 'print', traits: T, steps, slip, salt: floor(pr.f() * 1e9) };
   }
 
   // Finishes are pixels only. An SVG has no use for them.
-  //   print: grain and a slight misfit. flat: neither. worn: a sleeve that has been in and out of a crate for fifty years.
-  //   misprint: inks well out of register. tape: tracking errors. copier: a copy of a copy.
-  const FINISHES = ['print', 'flat', 'worn', 'misprint', 'tape', 'copier'];
+  //   print: grain and a slight misfit. flat: neither. copier: a copy of a copy.
+  //   coarse: one screen of very large dots. edges: only the places where something changes.
+  const FINISHES = ['print', 'flat', 'copier', 'coarse', 'edges'];
 
   // Prints one tile of a picture that is `size` pixels square.
   function print(plan, size, x0 = 0, y0 = 0, w = size, h = size) {
-    const kind = plan.finish, loose = kind === 'misprint' ? 15 : kind === 'flat' ? 0 : 1, m = Math.ceil(size * (kind === 'tape' ? .09 : .0012 * max(1, loose))) + 2, W = w + 2 * m, H = h + 2 * m, ctx = [0, 1].map(() => { const x = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }); x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.setTransform(size, 0, 0, size, m - x0, m - y0); return x; });
+    const kind = plan.finish, loose = kind === 'print' || kind === 'copier' ? 1 : 0, m = Math.ceil(size * (kind === 'coarse' ? .034 : .003)) + 2, W = w + 2 * m, H = h + 2 * m, ctx = [0, 1].map(() => { const x = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }); x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.setTransform(size, 0, 0, size, m - x0, m - y0); return x; });
     const p = pen(...ctx, { W, H, x0: x0 - m, y0: y0 - m, S: size }); for (const s of plan.steps) s(p);
     const src = ctx.map(x => x.getImageData(0, 0, W, H).data), out = new ImageData(w, h), o = out.data, [paper, ...inks] = PALETTES[plan.palette].map(rgb);
     const run = inks.map((c, i) => ({ i, c })).reverse().map(({ i, c }) => { // light inks first, key last
       const dx = plan.slip[i][0] * size * loose, dy = plan.slip[i][1] * size * loose, ix = floor(dx), iy = floor(dy), fx = dx - ix, fy = dy - iy;
-      return { i, go: 0, d: src[i < 3 ? 0 : 1], ch: i % 3 + ((iy * W + ix) * 4), c, a: (1 - fx) * (1 - fy) / 255, b: fx * (1 - fy) / 255, e: (1 - fx) * fy / 255, f: fx * fy / 255 };
+      return { d: src[i < 3 ? 0 : 1], ch: i % 3 + ((iy * W + ix) * 4), c, a: (1 - fx) * (1 - fy) / 255, b: fx * (1 - fy) / 255, e: (1 - fx) * fy / 255, f: fx * fy / 255 };
     });
     // Grain is laid in the unit square too, so it does not shrink when the picture grows.
     const N = 1300, hash = (x, y, s) => { let v = Math.imul(x, 374761393) + Math.imul(y, 668265263) + s | 0; v = Math.imul(v ^ v >>> 13, 1274126177); return ((v ^ v >>> 16) >>> 0) / 4294967296; };
     const fleck = (x, y, gx, gy) => { const u = (x + x0 + .5) / size * N - gx - .35 - .3 * hash(gx, gy, 5), v = (y + y0 + .5) / size * N - gy - .35 - .3 * hash(gx, gy, 9); return .3 * clamp((.36 - sqrt(u * u + v * v)) * size / N + .5); }; // a round pinhole in the ink
     const R4 = W * 4, noise = (u, v, f, s) => { const X = u * f, Y = v * f, i = floor(X), j = floor(Y), a = smooth(X - i), b = smooth(Y - j); return mix(mix(hash(i, j, s), hash(i + 1, j, s), a), mix(hash(i, j + 1, s), hash(i + 1, j + 1, s), a), b); }, S = plan.salt;
-    const crease = [.5 + (hash(1, 2, S) - .5) * .1, .5 + (hash(3, 4, S) - .5) * .1], fold = hash(5, 6, S);
-    const wear = (u, v) => { // ring wear from the record, rubbed edges, a fold or two, and general loss
-      const n = noise(u, v, 11, S) * .5 + noise(u, v, 47, S + 3) * .3 + noise(u, v, 260, S + 5) * .2, fine = noise(u, v, 420, S + 7), edge = min(u, v, 1 - u, 1 - v), ring = abs(hypot(u - .5, v - .5) - .462), c = fold < .35 ? 9 : fold < .7 ? abs(u - crease[0]) : min(abs(u - crease[0]), abs(v - crease[1]));
-      return clamp(max((n - .66) * 9, (1 - ring / .016) * 1.5 * (n + .12) - fine * .55, (1 - edge / .022) * 2.2 * n - fine * .3, 1.35 - c / .0016 * (.45 + n) - fine * .5)); };
-    const drag = (v, i) => { // how far this line of tape has slipped, for this ink
-      const b = floor(v * 41), t = hash(b, 1, S), s = (noise(v, 0, 9, S) - .5) * .014 + (noise(v, 7, 120, S) - .5) * .003; return s * (.4 + i * .35) + (t > .87 ? (hash(b, 2, S) - .5) * .11 * (.75 + i * .1) : 0); };
-    for (let y = 0, q = 0; y < h; y++) { const V = (y + y0) / size, gy = (y + y0) / size * N | 0, cy = (y + y0) / size * 90, ry = cy | 0, ty = smooth(cy - ry); if (kind === 'tape') for (const l of run) l.go = round(clamp(drag(V, l.i), -.085, .085) * size) * 4;
+    if (kind === 'coarse' || kind === 'edges') { // read the picture, then draw a different one from it
+      const lum = new Float32Array(W * H), tone = inks.map(c => (c[0] * .3 + c[1] * .59 + c[2] * .11) / 255), pale = (paper[0] * .3 + paper[1] * .59 + paper[2] * .11) / 255; for (let k = 0; k < lum.length; k++) { let L = pale; for (let i = inks.length - 1; i >= 0; i--) { const v = src[i < 3 ? 0 : 1][k * 4 + i % 3] / 255; if (v) L += v * (tone[i] - L); } lum[k] = L; }
+      const key = inks[0], cell = [52, 64, 40][S % 3], a = [.262, .785, 1.309][(S >> 3) % 3], ca = cos(a), sa = sin(a), px = size / cell, seen = new Map(), t = max(1, size * .0012), dark = tone[0], span = pale - dark || 1;
+      const at = (x, y) => lum[clamp(round(y), 0, H - 1) * W + clamp(round(x), 0, W - 1)], dot = (i, j) => { const id = i * 9973 + j; let v = seen.get(id); if (v !== undefined) return v; const u = (i + .5) * px, w2 = (j + .5) * px, X = u * ca - w2 * sa - x0 + m, Y = u * sa + w2 * ca - y0 + m; v = 0; for (const [p, q] of [[0, 0], [.28, 0], [-.28, 0], [0, .28], [0, -.28]]) v += at(X + p * px, Y + q * px); v = sqrt(clamp((pale - v / 5) / span * 1.05)) * .72 * px; seen.set(id, v); return v; };
+      for (let y = 0, q = 0; y < h; y++) for (let x = 0; x < w; x++, q += 4) { let v = 0;
+        if (kind === 'coarse') { const X = x + x0, Y = y + y0, u = (X * ca + Y * sa) / px, z = (Y * ca - X * sa) / px, i = floor(u), j = floor(z); for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) v = max(v, clamp(dot(i + b, j + c) - hypot(u - i - b - .5, z - j - c - .5) * px + .5)); }
+        else { const X = x + m, Y = y + m, g = hypot(at(X + t, Y) - at(X - t, Y), at(X, Y + t) - at(X, Y - t)); v = clamp((g - .05) * 9); }
+        for (let c = 0; c < 3; c++) o[q + c] = paper[c] + (key[c] - paper[c]) * v; o[q + 3] = 255; }
+      return out;
+    }
+    for (let y = 0, q = 0; y < h; y++) { const V = (y + y0) / size, gy = (y + y0) / size * N | 0, cy = (y + y0) / size * 90, ry = cy | 0, ty = smooth(cy - ry);
       for (let x = 0; x < w; x++, q += 4) {
         const k = ((y + m) * W + x + m) * 4, gx = (x + x0) / size * N | 0, cx = (x + x0) / size * 90, rx = cx | 0, tx = smooth(cx - rx);
         const g = hash((x + x0) / size * 3000 | 0, (y + y0) / size * 3000 | 0, plan.salt), pin = hash(gx, gy, plan.salt + 1), cloud = mix(mix(hash(rx, ry, plan.salt), hash(rx + 1, ry, plan.salt), tx), mix(hash(rx, ry + 1, plan.salt), hash(rx + 1, ry + 1, plan.salt), tx), ty);
         let hold = 1 - .035 * cloud - g * .05 - (pin > .994 - .012 * cloud ? fleck(x, y, gx, gy) : 0); // how much ink the paper took
-        if (kind === 'flat') hold = 1; if (kind === 'worn') hold *= 1 - .92 * wear((x + x0) / size, V);
+        if (kind === 'flat') hold = 1;
         let R = paper[0], G = paper[1], B = paper[2];
-        for (const l of run) { const d = l.d, n = k + l.ch + l.go; let v = d[n] * l.a + d[n + 4] * l.b + d[n + R4] * l.e + d[n + R4 + 4] * l.f; if (v < .004) continue; v *= hold; const c = l.c, t = .28, u = 1 - t; R += v * (c[0] * (u + t * R / 255) - R); G += v * (c[1] * (u + t * G / 255) - G); B += v * (c[2] * (u + t * B / 255) - B); }
-        if (kind === 'tape') { const z = .93 + .07 * cos(V * TAU * 300) + (g - .5) * .09; R *= z; G *= z; B *= z; }
+        for (const l of run) { const d = l.d, n = k + l.ch; let v = d[n] * l.a + d[n + 4] * l.b + d[n + R4] * l.e + d[n + R4 + 4] * l.f; if (v < .004) continue; v *= hold; const c = l.c, t = .28, u = 1 - t; R += v * (c[0] * (u + t * R / 255) - R); G += v * (c[1] * (u + t * G / 255) - G); B += v * (c[2] * (u + t * B / 255) - B); }
         if (kind === 'copier') { const u = (x + x0) / size, L = (R * .3 + G * .59 + B * .11) / 255, streak = noise(u, 0, 240, S) > .86 ? .16 : 0, z = clamp((L - .5 + (noise(u, V, 5, S) - .5) * .22) * 3 + .5 + (g - .5) * .75 + streak - (pin > .9965 ? .8 : 0)); R = 26 + z * 214; G = 25 + z * 212; B = 28 + z * 202; }
         o[q] = R + .5; o[q + 1] = G + .5; o[q + 2] = B + .5; o[q + 3] = 255;
       } }
@@ -722,6 +832,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
         flood: i => lay(i, false, deep ? `<rect x="${-SHEET}" y="${-SHEET}" width="${3 * SHEET}" height="${3 * SHEET}" fill="${ink(i)}"/>` : `<rect width="${SHEET}" height="${SHEET}" fill="${ink(i)}"/>`),
         clip: (path, go, rule) => { const id = 'clip' + ++ids; defs.push(`<clipPath id="${id}"><path${rule === 'evenodd' ? ' clip-rule="evenodd"' : ''} d="${written(path)}"/></clipPath>`); wrap(`<g clip-path="url(#${id})">`, go); },
         move: (m, go) => { deep++; wrap(`<g transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(4)).join(' ')})">`, go); deep--; },
+        tile: (cell, places, go) => { const id = 'cell' + ++ids; deep++; wrap('<g>', () => go(p)); deep--; const inside = out.pop(); let k = out.length; const body = [inside]; while (k > 0) { const l = out.pop(); body.unshift(l); k--; if (l === '<g>') break; } defs.push(`<clipPath id="${id}c"><rect width="${SHEET}" height="${SHEET}"/></clipPath>`, `<g id="${id}" clip-path="url(#${id}c)">${body.join('')}</g>`); for (const m of places) out.push(`<use href="#${id}" xlink:href="#${id}" transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(5)).join(' ')})"/>`); },
         field(f, inks) { // one shape for each ink, each tucked a little under the next so no gaps show
           const N = 1100, lo = -.012, step = 1.024 / (N - 1), v = new Float32Array(N * N), h = new Float32Array(N * N), n = inks.length; for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) v[k++] = f(lo + i * step, lo + j * step);
           p.flood(inks[0]); for (let c = 1; c < n; c++) { const half = c < n - 1 ? .75 : .5; for (let k = 0; k < h.length; k++) { const x = k % N, y = k / N | 0; if (!x || !y || x === N - 1 || y === N - 1) { h[k] = -.01; continue; } let d = v[k] - c - half; d -= n * round(d / n); h[k] = half - abs(d) || 1e-7; } p.fill(outline(h, N, lo, step), inks[c], false, 'evenodd'); }
@@ -730,7 +841,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
       const seen = {}; let name = null; const close = () => { settleDown(); if (out.length) { seen[name] = (seen[name] || 0) + 1; const label = seen[name] > 1 ? `${name} ${seen[name]}` : name; layers.push(`<g id="${label.replace(/ /g, '_')}" inkscape:groupmode="layer" inkscape:label="${label}">\n${out.join('\n')}\n</g>`); } out = []; };
       name = 'Paper'; p.flood(-1); for (const s of P.steps) { const part = s.part || 'Art'; if (part !== name) { close(); name = part; } s(p); } close();
       const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-      return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 ${SHEET} ${SHEET}" width="${SHEET}" height="${SHEET}">\n<title>${esc(P.seed)}</title>\n<desc>quadrat ${VERSION} | seed: ${esc(P.seed)} | style: ${P.style} | palette: ${P.palette}</desc>\n${defs.length ? `<defs>\n${defs.join('\n')}\n</defs>\n` : ''}${layers.join('\n')}\n</svg>\n`;
+      return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 ${SHEET} ${SHEET}" width="${SHEET}" height="${SHEET}">\n<title>${esc(P.seed)}</title>\n<desc>quadrat ${VERSION} | seed: ${esc(P.seed)} | style: ${P.style} | palette: ${P.palette}</desc>\n${defs.length ? `<defs>\n${defs.join('\n')}\n</defs>\n` : ''}${layers.join('\n')}\n</svg>\n`;
     } finally { Path = Path2D; }
   }
 
@@ -776,7 +887,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
 (() => {
   const $ = id => document.getElementById(id), PREVIEW = 1200, TILE = 750;
   const view = $('view'), ctx = view.getContext('2d'), trail = [];
-  let now = null, palette = 'seed', cards = [], past = [], turn = 0, mode = 'one'; // mode: one, grid or tray
+  let now = null, palette = 'seed', cards = [], past = [], turn = 0, parent = null, mode = 'one'; // mode: one, grid or tray
 
   // ---- each core prints tiles; every worker rebuilds the picture from its seed
   const code = $('engine').textContent + `
@@ -816,7 +927,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   function dress() {
     $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; $('sheet').className = mode; $('count-box').hidden = mode !== 'grid'; $('copy').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
     $('grid').setAttribute('aria-pressed', mode === 'grid'); $('winners').setAttribute('aria-pressed', mode === 'tray'); $('tally').textContent = winners.length; $('star').setAttribute('aria-pressed', !!now && starred(now));
-    $('save').disabled = !busy && (mode === 'grid' || mode === 'tray' && !winners.length); $('copy').disabled = !winners.length; $('save-text').textContent = busy ? 'Stop' : mode === 'tray' ? 'All ' + winners.length : 'Save'; $('back').disabled = mode === 'grid' ? !past.length : mode === 'one' ? !trail.length : false;
+    $('save').disabled = !busy && (mode === 'grid' || mode === 'tray' && !winners.length); $('copy').disabled = !winners.length; $('save-text').textContent = busy ? 'Stop' : mode === 'tray' ? 'All ' + winners.length : 'Save'; $('mutate').disabled = busy || mode === 'tray' || mode === 'grid' && !parent; $('back').disabled = mode === 'grid' ? !past.length : mode === 'one' ? !trail.length : false;
     for (const id of ['size', 'finish', 'style', 'count', 'random', 'grid', 'winners', 'seed']) $(id).disabled = busy;
   }
 
@@ -840,14 +951,20 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
     for (const spec of specs) {
       const d = document.createElement('div'), b = document.createElement('button'), o = document.createElement('button'), c = document.createElement('canvas'), w = Quadrat.settle(spec); d.className = 'card'; b.type = o.type = 'button'; b.className = 'pic'; o.className = 'open'; c.width = c.height = px;
       b.title = `${w.seed} (${w.style}, ${w.palette})`; b.setAttribute('aria-label', 'Star ' + b.title); b.setAttribute('aria-pressed', starred(w)); o.title = 'Open'; o.setAttribute('aria-label', 'Open ' + w.seed); o.innerHTML = '<svg viewBox="0 0 16 16"><path d="M9.5 3H13v3.500M6.500 13H3V9.500M12.500 3.500l-4 4M3.500 12.500l4-4"/></svg>';
-      b.onclick = () => { if (!busy) b.setAttribute('aria-pressed', star(spec)); }; o.onclick = () => draw(spec); b.append(c); d.append(b, o); box.append(d); render(spec, px, c.getContext('2d'), px, () => progress(++k / specs.length), () => id === turn);
+      b.onclick = () => { if (!busy) b.setAttribute('aria-pressed', star(spec)); }; o.onclick = () => draw(spec); const kin = document.createElement('button'); kin.type = 'button'; kin.className = 'open kin'; kin.title = 'Mutate'; kin.setAttribute('aria-label', 'Mutate ' + w.seed); kin.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 14V9M8 9 3.500 3M8 9l4.500-6M8 9V3"/></svg>'; kin.onclick = () => mutate(spec); b.append(c); d.append(b, o, kin); box.append(d); render(spec, px, c.getContext('2d'), px, () => progress(++k / specs.length), () => id === turn);
     }
   }
-  function deal() { if (busy) return; if (cards.length) past.push(cards); if (past.length > 30) past.shift(); cards = Array.from({ length: +$('count').value }, Quadrat.randomSeed); grid(); }
-  function grid() { if (busy) return; mode = 'grid'; lay(cards.map(recipe)); $('sheet').scrollTop = 0; }
+  // A hand of cards is seeds, or a family: the parent first, then its relatives.
+  function keepHand() { if (cards.length) past.push([cards, parent]); if (past.length > 30) past.shift(); }
+  function deal() { if (busy) return; keepHand(); parent = null; cards = Array.from({ length: +$('count').value }, Quadrat.randomSeed); grid(); }
+  function mutate(spec) {
+    if (busy) return; const w = Quadrat.settle(spec), own = Quadrat.settle({ seed: w.seed }).palette === w.palette; keepHand(); parent = { seed: w.seed, style: w.style, palette: own ? 'seed' : w.palette };
+    const seen = new Set(), n = +$('count').value; while (seen.size < n - 1) seen.add(Math.floor(Math.random() * 9999) + 1); cards = [w.seed, ...[...seen].sort((a, b) => a % 10 - b % 10).map(k => `${w.seed} alt ${k}`)]; grid(); // near ones first
+  }
+  function grid() { if (busy) return; mode = 'grid'; lay(cards.map(c => parent ? { seed: c, style: parent.style, palette: palette === 'seed' ? parent.palette : palette } : recipe(c))); $('sheet').scrollTop = 0; }
   function tray() { if (busy) return; mode = 'tray'; lay([...winners]); }
   const again = () => mode === 'grid' ? grid() : mode === 'one' ? draw(now.seed, true) : dress(), fresh = () => mode === 'one' ? draw(Quadrat.randomSeed()) : mode === 'grid' ? deal() : cards.length ? grid() : deal();
-  function back() { if (busy) return; if (mode === 'grid') { if (past.length) { cards = past.pop(); grid(); } } else if (mode === 'tray') draw(now, true); else if (trail.length) draw(trail.pop(), true); }
+  function back() { if (busy) return; if (mode === 'grid') { if (past.length) { [cards, parent] = past.pop(); grid(); } } else if (mode === 'tray') draw(now, true); else if (trail.length) draw(trail.pop(), true); }
 
   // The list as text, one winner a line, and back again.
   async function copy() {
@@ -898,9 +1015,9 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   $('seed').oninput = () => { $('go').hidden = mode === 'one' && $('seed').value.trim() === now.seed; };
   $('controls').onsubmit = e => { e.preventDefault(); draw($('seed').value); };
   $('random').onclick = fresh; $('back').onclick = back; $('grid').onclick = () => mode === 'grid' ? draw(now, true) : cards.length ? grid() : deal(); $('winners').onclick = () => mode === 'tray' ? draw(now, true) : tray(); $('star').onclick = () => { if (!busy) star(now); };
-  $('style').onchange = again; $('count').onchange = deal; $('finish').onchange = () => mode === 'grid' ? grid() : mode === 'tray' ? tray() : draw(now, true); $('save').onclick = save; $('copy').onclick = copy;
+  $('style').onchange = () => mode === 'grid' && parent ? deal() : again(); $('count').onchange = () => parent ? mutate(parent) : deal(); $('mutate').onclick = () => mutate(mode === 'one' ? now : parent); $('finish').onchange = () => mode === 'grid' ? grid() : mode === 'tray' ? tray() : draw(now, true); $('save').onclick = save; $('copy').onclick = copy;
   addEventListener('resize', fit);
-  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'arrowright') { e.preventDefault(); fresh(); } if (k === 'arrowleft') { e.preventDefault(); back(); } if (k === 'g') $('grid').click(); if (k === 'w') $('winners').click(); if (k === 's' && mode === 'one') $('star').click(); });
+  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'arrowright') { e.preventDefault(); fresh(); } if (k === 'arrowleft') { e.preventDefault(); back(); } if (k === 'g') $('grid').click(); if (k === 'w') $('winners').click(); if (k === 'm') $('mutate').click(); if (k === 's' && mode === 'one') $('star').click(); });
   addEventListener('hashchange', () => draw(read()));
   draw(read());
 })();
