@@ -80,7 +80,7 @@
 <script id="engine">
 const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.8', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.8.1', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
@@ -918,9 +918,9 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   }
 
   // The outline of everywhere h > 0, as closed loops.
-  function outline(h, N, lo, step) {
+  function outline(h, N, lo, step, down = lo) {
     const next = new Int32Array(2 * N * N).fill(-1), px = new Float32Array(2 * N * N), py = new Float32Array(2 * N * N);
-    const cut = (i, j, v) => { const a = j * N + i, b = v ? a + N : a + 1, id = 2 * a + v, t = h[a] / (h[a] - h[b]); px[id] = lo + (i + (v ? 0 : t)) * step; py[id] = lo + (j + (v ? t : 0)) * step; return id; };
+    const cut = (i, j, v) => { const a = j * N + i, b = v ? a + N : a + 1, id = 2 * a + v, t = h[a] / (h[a] - h[b]); px[id] = lo + (i + (v ? 0 : t)) * step; py[id] = down + (j + (v ? t : 0)) * step; return id; };
     for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const a = j * N + i, k = (h[a] > 0) | (h[a + 1] > 0) << 1 | (h[a + N + 1] > 0) << 2 | (h[a + N] > 0) << 3; if (!k || k === 15) continue;
       const T = () => cut(i, j, 0), R = () => cut(i + 1, j, 1), B = () => cut(i, j + 1, 0), L = () => cut(i, j, 1), go = (p, q) => { next[p] = q; };
       switch (k) { case 1: go(T(), L()); break; case 2: go(R(), T()); break; case 3: go(R(), L()); break; case 4: go(B(), R()); break; case 6: go(B(), T()); break; case 7: go(B(), L()); break; case 8: go(L(), B()); break; case 9: go(T(), B()); break; case 11: go(R(), B()); break; case 12: go(L(), R()); break; case 13: go(T(), R()); break; case 14: go(L(), T()); break; case 5: go(T(), L()); go(B(), R()); break; case 10: go(R(), T()); go(L(), B()); break; } }
@@ -931,7 +931,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   function svg(spec) {
     Path = Tracer;
     try {
-      const P = plan({ ...spec, finish: 'flat' }), hex = PALETTES[P.palette], ink = i => hex[i + 1], defs = [], layers = []; let out = [], held = [], ids = 0, deep = 0, lift = null, recolor = null;
+      const P = plan({ ...spec, finish: 'flat' }), hex = PALETTES[P.palette], ink = i => hex[i + 1], defs = [], layers = []; let out = [], held = [], ids = 0, deep = 0, lift = null, recolor = null, ctm = new DOMMatrix();
       const n3 = v => +(v * SHEET).toFixed(2), settleDown = () => { held.sort((a, b) => b[0] - a[0]).forEach(h => out.push(h[1])); held = []; }; // overprinted inks go down light first, as on the press
       const lay = (i, over, tag) => { if (over) held.push([i, tag]); else { settleDown(); out.push(tag); } };
       const wrap = (open, go, shut = '</g>') => { settleDown(); const up = out; out = []; go(); settleDown(); const inside = out; out = up; if (inside.length) out.push(open, ...inside, shut); };
@@ -941,13 +941,14 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
         stroke: (path, i, w, over, cap) => { const d = written(path); if (d) lay(i, over, `<path fill="none" stroke="${ink(i)}" stroke-width="${n3(w)}" stroke-linejoin="round"${cap ? ` stroke-linecap="${cap}"` : ''} d="${d}"/>`); },
         flood: i => lay(i, false, deep ? `<rect x="${-SHEET}" y="${-SHEET}" width="${3 * SHEET}" height="${3 * SHEET}" fill="${ink(i)}"/>` : `<rect width="${SHEET}" height="${SHEET}" fill="${ink(i)}"/>`),
         clip: (path, go, rule) => { const id = 'clip' + ++ids; defs.push(`<clipPath id="${id}"><path${rule === 'evenodd' ? ' clip-rule="evenodd"' : ''} d="${written(path)}"/></clipPath>`); wrap(`<g clip-path="url(#${id})">`, go); },
-        move: (m, go) => { deep++; wrap(`<g transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(4)).join(' ')})">`, go); deep--; },
+        move: (m, go) => { const was = ctm; ctm = ctm.multiply(new DOMMatrix(m)); deep++; wrap(`<g transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(4)).join(' ')})">`, go); deep--; ctm = was; },
         layer: (m, ground, ink, clip, go) => { // ground fills stay, so shapes keep their holes
           const as = i => ink === undefined || ink === 'solid' || i === ground ? i : ink, q = { ...p, flood: i => { if (ink === 'solid' || i !== ground) p.flood(as(i)); }, fill: (path, i, over, rule, base) => p.fill(path, as(i), over, rule, ink === undefined || ink === 'solid' ? base : undefined), stroke: (path, i, w, over, cap) => p.stroke(path, as(i), w, over, cap), clip: (path, g2, rule) => p.clip(path, g2, rule), field: (f, inks) => { if (ink !== 'solid') lift = ground; recolor = as; try { p.field(f, inks); } finally { lift = null; recolor = null; } } }; p.move(m, () => go(q)); },
-        tile: (cell, places, go) => { const id = 'cell' + ++ids; deep++; wrap('<g>', () => go(p)); deep--; const inside = out.pop(); let k = out.length; const body = [inside]; while (k > 0) { const l = out.pop(); body.unshift(l); k--; if (l === '<g>') break; } defs.push(`<clipPath id="${id}c"><rect width="${SHEET}" height="${SHEET}"/></clipPath>`, `<g id="${id}" clip-path="url(#${id}c)">${body.join('')}</g>`); for (const m of places) out.push(`<use href="#${id}" xlink:href="#${id}" transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(5)).join(' ')})"/>`); },
+        tile: (cell, places, go) => { const id = 'cell' + ++ids; const was = ctm; ctm = new DOMMatrix(); deep++; wrap('<g>', () => go(p)); deep--; ctm = was; const inside = out.pop(); let k = out.length; const body = [inside]; while (k > 0) { const l = out.pop(); body.unshift(l); k--; if (l === '<g>') break; } defs.push(`<clipPath id="${id}c"><rect width="${SHEET}" height="${SHEET}"/></clipPath>`, `<g id="${id}" clip-path="url(#${id}c)">${body.join('')}</g>`); for (const m of places) out.push(`<use href="#${id}" xlink:href="#${id}" transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(5)).join(' ')})"/>`); },
         field(f, inks) { // one shape for each ink, each tucked a little under the next so no gaps show
-          const N = 1100, lo = -.012, step = 1.024 / (N - 1), v = new Float32Array(N * N), h = new Float32Array(N * N), n = inks.length; for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) v[k++] = f(lo + i * step, lo + j * step);
-          if (recolor) inks = inks.map(recolor); if (lift === null || inks[0] !== lift) p.flood(inks[0]); for (let c = 1; c < n; c++) { const half = c < n - 1 ? .75 : .5; for (let k = 0; k < h.length; k++) { const x = k % N, y = k / N | 0; if (!x || !y || x === N - 1 || y === N - 1) { h[k] = -.01; continue; } let d = v[k] - c - half; d -= n * round(d / n); h[k] = half - abs(d) || 1e-7; } p.fill(outline(h, N, lo, step), inks[c], false, 'evenodd'); }
+          const back = ctm.inverse(), see = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => back.transformPoint({ x, y })), xs = see.map(q => q.x), ys = see.map(q => q.y), wide = max(max(...xs) - min(...xs), max(...ys) - min(...ys)), N = 1100, lo = min(...xs) - wide * .012, down = min(...ys) - wide * .012, step = wide * 1.024 / (N - 1), // only as much of the plane as the page shows
+            v = new Float32Array(N * N), h = new Float32Array(N * N), n = inks.length; for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) v[k++] = f(lo + i * step, down + j * step);
+          if (recolor) inks = inks.map(recolor); if (lift === null || inks[0] !== lift) p.flood(inks[0]); for (let c = 1; c < n; c++) { const half = c < n - 1 ? .75 : .5; for (let k = 0; k < h.length; k++) { const x = k % N, y = k / N | 0; if (!x || !y || x === N - 1 || y === N - 1) { h[k] = -.01; continue; } let d = v[k] - c - half; d -= n * round(d / n); h[k] = half - abs(d) || 1e-7; } p.fill(outline(h, N, lo, step, down), inks[c], false, 'evenodd'); }
         },
       };
       const seen = {}; let name = null; const close = () => { settleDown(); if (out.length) { seen[name] = (seen[name] || 0) + 1; const label = seen[name] > 1 ? `${name} ${seen[name]}` : name; layers.push(`<g id="${label.replace(/ /g, '_')}" inkscape:groupmode="layer" inkscape:label="${label}">\n${out.join('\n')}\n</g>`); } out = []; };
