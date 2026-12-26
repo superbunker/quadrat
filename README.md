@@ -5,10 +5,13 @@ Seeded generator of square cover art for sound files. Sibling to brutalism.
 Open `index.html`. There is nothing to install.
 
 - **Seed**: any text; capitals make no difference. **New** or the right arrow draws another; the left arrow goes back.
-- **Grid** (or G): twelve new seeds at thumbnail size. Click one to open it. With the grid open, New deals twelve more.
+- **Grid** (or G): 12, 48 or 120 new seeds as thumbnails. Tap one to star it; the corner icon opens it large. New deals another grid, Back returns to the last one. The style and palette menus apply to the whole grid.
+- **Star** in the seed box (or S) stars the picture on show.
+- **Winners** (or W): everything starred. Tap to drop one. **All** exports the lot, one PNG each; press Stop to end early.
+- **Copy** puts the winners on the clipboard as `seed, style, palette` lines. Paste such a list while Winners is open to bring it back. Winners live in this browser only, so the copied list is the backup.
 - **Style**: the seed decides, or pick Vista, Spiro or Freakout.
 - **Palette**: `?` lets the seed decide.
-- **1200** saves the preview. **6000** redraws the same picture at 6000 x 6000 and saves that, marked 300 dpi (20 inches).
+- **Size**: 3000 x 3000 by default (10 inches at 300 dpi). 1200 is quick; 6000 is for extremes. Each size is drawn afresh, never enlarged.
 - The recipe is in the address after `#`, so a picture can be bookmarked.
 
 ## Tracing a cover back

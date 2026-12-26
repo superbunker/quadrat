@@ -12,19 +12,29 @@
   #stage { flex: 1; min-height: 180px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
   canvas { display: block; background: #fff; }
   #view { width: min(100cqw, 100cqh, 900px); height: auto; aspect-ratio: 1; }
-  #sheet { display: grid; gap: 8px; grid-template-columns: repeat(4, 1fr); width: min(100cqw, 133cqh); }
-  @container (max-aspect-ratio: 1) { #sheet { grid-template-columns: repeat(3, 1fr); width: min(100cqw, 74cqh); } }
-  #sheet button { height: auto; border: 0; background: none; padding: 0; } #sheet button:hover { outline: 3px solid var(--mark); } #sheet canvas { width: 100%; height: auto; aspect-ratio: 1; }
+  #sheet { width: 100%; height: 100%; overflow: auto; display: grid; gap: var(--gap); justify-content: center; align-content: safe center; grid-template-columns: repeat(var(--cols), var(--cell)); --gap: 6px; }
+  #sheet p { grid-column: 1 / -1; text-align: center; }
+  .card { position: relative; width: var(--cell); height: var(--cell); }
+  .card > button { border: 0; padding: 0; background: none; }
+  .card .pic { width: 100%; height: 100%; } .card canvas { width: 100%; height: 100%; }
+  .card .pic:hover { outline: 2px solid #dd8a5e; }
+  .card .pic[aria-pressed=true] { outline: 3px solid var(--mark); background: none; }
+  .card .pic[aria-pressed=true]::after { content: ''; position: absolute; left: 0; bottom: 0; width: 20px; height: 20px; background: var(--mark) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='white'%3E%3Cpath d='M8 2l1.8 4 4.2.4-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z'/%3E%3C/svg%3E") center / 14px no-repeat; }
+  #sheet.tray .pic[aria-pressed=false] canvas { opacity: .25; }
+  .card .open { position: absolute; right: 0; top: 0; width: 22px; height: 22px; background: var(--paper); opacity: 0; }
+  .card:hover .open, .card .open:focus-visible { opacity: 1; } .card .open:hover { background: var(--mark); color: #fff; }
+  @media (hover: none) { .card .open { opacity: .85; } }
   [hidden] { display: none !important; }
   #panel { position: relative; width: 100%; max-width: 620px; display: grid; gap: 6px; }
   .row { display: grid; gap: 6px; align-items: center; }
-  #controls { grid-template-columns: var(--h) 1fr auto var(--h); }
-  #scene { grid-template-columns: minmax(0, 1fr) auto auto; }
+  #controls { grid-template-columns: var(--h) 1fr auto var(--h) auto; }
+  #scene { display: flex; } #style-box { flex: 1; } #winners { min-width: 52px; }
   #colours { grid-template-columns: repeat(12, 1fr); }
   svg { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; pointer-events: none; }
   input, button, select { font: inherit; color: inherit; margin: 0; border-radius: 0; }
   button, .box { height: var(--h); border: 1.5px solid var(--ink); background: var(--paper); display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; min-width: 0; cursor: pointer; }
   #back, #grid { padding: 0; }
+  #star { height: 100%; border: 0; background: none; padding: 0 8px; } #star:hover { color: var(--mark); background: var(--tint); } #star[aria-pressed=true] { color: var(--mark); } #star[aria-pressed=true] path, #winners path { fill: currentColor; }
   button:hover, .box:hover { background: var(--tint); border-color: var(--mark); color: var(--deep); }
   button:active, button[aria-pressed=true] { background: var(--mark); border-color: var(--mark); color: #fff; }
   button:disabled { opacity: .35; cursor: default; background: var(--paper); border-color: var(--ink); color: inherit; }
@@ -47,14 +57,17 @@
   <i id="bar" aria-hidden="true"></i>
   <form id="controls" class="row">
     <button type="button" id="back" title="Back (left arrow)" aria-label="Back" disabled><svg viewBox="0 0 16 16"><path d="M13 8H3M7 4 3 8l4 4"/></svg></button>
-    <div id="name" class="box"><input id="seed" autocomplete="off" spellcheck="false" maxlength="120" aria-label="Seed"><button id="go" title="Draw this seed" aria-label="Draw this seed" hidden><svg viewBox="0 0 16 16"><path d="M13 3v6H4M7 6 4 9l3 3"/></svg></button></div>
+    <div id="name" class="box"><input id="seed" autocomplete="off" spellcheck="false" maxlength="120" aria-label="Seed"><button id="go" title="Draw this seed" aria-label="Draw this seed" hidden><svg viewBox="0 0 16 16"><path d="M13 3v6H4M7 6 4 9l3 3"/></svg></button><button type="button" id="star" title="Star this one (S)" aria-label="Star this one" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg></button></div>
     <button type="button" id="random" title="New seed (right arrow)">New</button>
-    <button type="button" id="grid" title="Twelve at once (G)" aria-label="Twelve at once" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z"/></svg></button>
+    <button type="button" id="grid" title="Grid (G)" aria-label="Grid" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z"/></svg></button>
+    <button type="button" id="winners" title="Winners (W)" aria-label="Winners" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg><span id="tally">0</span></button>
   </form>
   <div id="scene" class="row">
-    <label class="box pick" title="Style"><select id="style" aria-label="Style"><option value="seed">Any style</option><option value="vista">Vista</option><option value="spiro">Spiro</option><option value="freakout">Freakout</option></select></label>
-    <button type="button" id="small" title="Download the preview, 1200 x 1200"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg>1200</button>
-    <button type="button" id="large" title="Redraw at 6000 x 6000 and download"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg>6000</button>
+    <label class="box pick" id="style-box" title="Style"><select id="style" aria-label="Style"><option value="seed">Any style</option><option value="vista">Vista</option><option value="spiro">Spiro</option><option value="freakout">Freakout</option></select></label>
+    <label class="box pick" id="count-box" title="Thumbnails per grid" hidden><select id="count" aria-label="Thumbnails per grid"><option>12</option><option selected>48</option><option>120</option></select></label>
+    <button type="button" id="copy" title="Copy the list. Paste a list here to bring it back." hidden>Copy</button>
+    <label class="box pick" title="Export size in pixels"><select id="size" aria-label="Export size"><option>1200</option><option selected>3000</option><option value="6000">6000 !</option></select></label>
+    <button type="button" id="save" title="Download"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><span id="save-text"></span></button>
   </div>
   <div id="colours" class="row" role="radiogroup" aria-label="Palette"></div>
   <span id="status" role="status"></span>
@@ -64,7 +77,7 @@
 <script id="engine">
 const Covers = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.2', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.3', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
@@ -469,10 +482,12 @@ const Covers = (() => {
   const STYLES = ['vista', 'spiro', 'freakout'];
   // What a picture is made from. `traits` run 0 to 1 and come from the seed for now; a sound
   // file can supply them instead without the styles knowing the difference.
+  function settle({ seed, style, palette }) { // the seed decides whatever was left open
+    const r = stream(seed, 'plan'), a = r.pick(STYLES), b = r.pick(Object.keys(PALETTES)); return { seed, style: styles[style] ? style : a, palette: PALETTES[palette] ? palette : b };
+  }
   function plan({ seed, style, palette, traits = {} }) {
-    const r = stream(seed, 'plan'), a = r.pick(STYLES), b = r.pick(Object.keys(PALETTES)), t = stream(seed, 'traits'), T = {};
+    ({ style, palette } = settle({ seed, style, palette })); const t = stream(seed, 'traits'), T = {};
     for (const k of ['energy', 'density', 'weight']) { const v = t.f(); T[k] = clamp(traits[k] ?? v); }
-    style = styles[style] ? style : a; palette = PALETTES[palette] ? palette : b;
     const steps = styles[style](stream(seed, style), T), fr = stream(seed, 'frame'), frame = fr.f();
     if (frame < .22) { const m = fr.range(.035, .06), q = join(rect(-1, -1, 3, 3)); q.roundRect(m, m, 1 - 2 * m, 1 - 2 * m, fr.pick([0, .03, .09])); steps.push(p => p.fill(q, -1, false, 'evenodd')); }
     const pr = stream(seed, 'press'), slip = [...Array(6)].map((_, i) => { const a = pr.range(0, TAU), d = i ? pr.range(.0002, .0011) : 0; return [cos(a) * d, sin(a) * d]; });
@@ -538,15 +553,15 @@ const Covers = (() => {
     }
   }
 
-  return { VERSION, STYLES, PALETTES, plan, print, randomSeed };
+  return { VERSION, STYLES, PALETTES, settle, plan, print, randomSeed };
 })();
 </script>
 
 <script>
 (() => {
-  const $ = id => document.getElementById(id), PREVIEW = 1200, LARGE = 6000, TILE = 750, THUMB = 360;
+  const $ = id => document.getElementById(id), PREVIEW = 1200, TILE = 750;
   const view = $('view'), ctx = view.getContext('2d'), trail = [];
-  let now = null, palette = 'seed', cards = [], turn = 0;
+  let now = null, palette = 'seed', cards = [], past = [], turn = 0, mode = 'one'; // mode: one, grid or tray
 
   // ---- each core prints tiles; every worker rebuilds the picture from its seed
   const code = $('engine').textContent + `
@@ -570,22 +585,64 @@ const Covers = (() => {
   // A later version can add `traits` measured from a sound file here.
   const recipe = seed => ({ seed, style: $('style').value, palette });
   const progress = v => { $('bar').style.width = v < 1 ? v * 100 + '%' : 0; };
-  let busy = false;
+  let busy = false, stop = false;
 
-  async function draw(seed, back) {
-    if (busy) return; seed = seed.trim() || Covers.randomSeed(); if (!back && now && now.seed !== seed) trail.push(now.seed);
-    now = recipe(seed); $('seed').value = seed; $('go').hidden = true; $('back').disabled = !trail.length; sheet(false); note(); mark();
+  // ---- winners. A star keeps the look it was given for, whatever the menus say later.
+  const KEY = 'covers-winners', same = (a, b) => a.seed.toLowerCase() === b.seed.toLowerCase() && a.style === b.style && a.palette === b.palette, clean = a => (Array.isArray(a) ? a : []).filter(w => w && typeof w.seed === 'string' && w.seed && Covers.STYLES.includes(w.style) && Covers.PALETTES[w.palette]);
+  const load = () => { try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch { return []; } };
+  let winners = load();
+  const starred = spec => { const w = Covers.settle(spec); return winners.some(v => same(v, w)); };
+  function star(spec) { const w = Covers.settle(spec), on = !starred(w); winners = on ? [...winners, w] : winners.filter(v => !same(v, w)); keep(); return on; }
+  function keep() { try { localStorage.setItem(KEY, JSON.stringify(winners)); } catch {} dress(); }
+  addEventListener('storage', e => { if (e.key === KEY) { winners = load(); dress(); } });
+
+  // Puts the controls in step with what is on show.
+  function dress() {
+    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; $('sheet').className = mode; $('count-box').hidden = mode !== 'grid'; $('copy').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
+    $('grid').setAttribute('aria-pressed', mode === 'grid'); $('winners').setAttribute('aria-pressed', mode === 'tray'); $('tally').textContent = winners.length; $('star').setAttribute('aria-pressed', !!now && starred(now));
+    $('save').disabled = !busy && (mode === 'grid' || mode === 'tray' && !winners.length); $('copy').disabled = !winners.length; $('save-text').textContent = busy ? 'Stop' : mode === 'tray' ? 'All ' + winners.length : 'Save'; $('back').disabled = mode === 'grid' ? !past.length : mode === 'one' ? !trail.length : false;
+    for (const id of ['size', 'style', 'count', 'random', 'grid', 'winners', 'seed']) $(id).disabled = busy;
+  }
+
+  async function draw(what, back) { // a seed, or a whole recipe
+    if (busy) return; const spec = typeof what === 'string' ? recipe(what.trim() || Covers.randomSeed()) : what; if (!back && now && now.seed !== spec.seed) trail.push(now);
+    now = spec; mode = 'one'; $('seed').value = now.seed; $('go').hidden = true; note(); const w = Covers.settle(now); view.title = `${w.style}, ${w.palette}`; dress();
     const id = ++turn; drop(); await render(now, PREVIEW, ctx, 400, progress, () => id === turn);
   }
-  function mark() { const p = Covers.plan(now); view.title = `${p.style}, ${p.palette}`; }
 
-  // ---- twelve at once: how a cover really gets seen
-  function sheet(open) { $('sheet').hidden = !open; view.hidden = open; $('grid').setAttribute('aria-pressed', open); $('small').disabled = $('large').disabled = open; }
-  function deal(fresh = true) {
-    if (busy) return; if (fresh || !cards.length) cards = Array.from({ length: 12 }, Covers.randomSeed); sheet(true); const id = ++turn; drop(); $('sheet').textContent = '';
-    for (const seed of cards) { const b = document.createElement('button'), c = document.createElement('canvas'); c.width = c.height = THUMB; b.type = 'button'; b.title = seed; b.setAttribute('aria-label', seed); b.append(c); b.onclick = () => draw(seed); $('sheet').append(b); render(recipe(seed), THUMB, c.getContext('2d'), THUMB, undefined, () => id === turn); }
+  // ---- many at once: how a cover really gets seen. Tap to star, corner to open.
+  let shown = [];
+  function fit() { // the biggest thumbnails that fit without scrolling, down to a size you can still judge
+    if (mode === 'one' || !shown.length) return 0; const W = $('stage').clientWidth, H = $('stage').clientHeight, n = shown.length, gap = 6, least = innerWidth < 600 ? 84 : 76; let best = 0, cols = 1;
+    for (let c = 1; c <= n; c++) { const cell = Math.floor(Math.min((W - 8 - gap * (c - 1)) / c, (H - 8 - gap * (Math.ceil(n / c) - 1)) / Math.ceil(n / c))); if (cell > best) { best = cell; cols = c; } }
+    if (best < least) { cols = Math.max(1, Math.floor((W - 18 + gap) / (least + gap))); best = Math.floor((W - 18 - gap * (cols - 1)) / cols); }
+    best = Math.min(best, 420); $('sheet').style.setProperty('--cols', cols); $('sheet').style.setProperty('--cell', best + 'px'); return best;
   }
-  const showing = () => !$('sheet').hidden, again = () => showing() ? deal(false) : draw(now.seed, true), fresh = () => showing() ? deal() : draw(Covers.randomSeed());
+  function lay(specs) {
+    const id = ++turn, box = $('sheet'); drop(); progress(1); shown = specs; box.textContent = ''; dress(); if (!specs.length) { box.innerHTML = '<p>Nothing starred yet. Open the grid and tap the ones you like.</p>'; $('sheet').style.setProperty('--cols', 1); return; }
+    const px = Math.max(150, Math.min(480, Math.round(fit() * Math.min(2, devicePixelRatio || 1)))); let k = 0;
+    for (const spec of specs) {
+      const d = document.createElement('div'), b = document.createElement('button'), o = document.createElement('button'), c = document.createElement('canvas'), w = Covers.settle(spec); d.className = 'card'; b.type = o.type = 'button'; b.className = 'pic'; o.className = 'open'; c.width = c.height = px;
+      b.title = `${w.seed} (${w.style}, ${w.palette})`; b.setAttribute('aria-label', 'Star ' + b.title); b.setAttribute('aria-pressed', starred(w)); o.title = 'Open'; o.setAttribute('aria-label', 'Open ' + w.seed); o.innerHTML = '<svg viewBox="0 0 16 16"><path d="M9.5 3H13v3.500M6.500 13H3V9.500M12.500 3.500l-4 4M3.500 12.500l4-4"/></svg>';
+      b.onclick = () => { if (!busy) b.setAttribute('aria-pressed', star(spec)); }; o.onclick = () => draw(spec); b.append(c); d.append(b, o); box.append(d); render(spec, px, c.getContext('2d'), px, () => progress(++k / specs.length), () => id === turn);
+    }
+  }
+  function deal() { if (busy) return; if (cards.length) past.push(cards); if (past.length > 30) past.shift(); cards = Array.from({ length: +$('count').value }, Covers.randomSeed); grid(); }
+  function grid() { if (busy) return; mode = 'grid'; lay(cards.map(recipe)); $('sheet').scrollTop = 0; }
+  function tray() { if (busy) return; mode = 'tray'; lay([...winners]); }
+  const again = () => mode === 'grid' ? grid() : mode === 'one' ? draw(now.seed, true) : dress(), fresh = () => mode === 'one' ? draw(Covers.randomSeed()) : mode === 'grid' ? deal() : cards.length ? grid() : deal();
+  function back() { if (busy) return; if (mode === 'grid') { if (past.length) { cards = past.pop(); grid(); } } else if (mode === 'tray') draw(now, true); else if (trail.length) draw(trail.pop(), true); }
+
+  // The list as text, one winner a line, and back again.
+  async function copy() {
+    const text = winners.map(w => [w.seed, w.style, w.palette].join(', ')).join('\n'); let ok = true;
+    try { await navigator.clipboard.writeText(text); } catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); }
+    $('copy').textContent = ok ? 'Copied' : 'Failed'; setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
+  }
+  addEventListener('paste', e => {
+    if (mode !== 'tray' || busy || e.target.matches('input')) return; const found = clean(e.clipboardData.getData('text').split(/\r?\n/).map(l => { const p = l.split(',').map(v => v.trim()); return p.length < 3 ? null : { palette: p.pop(), style: p.pop(), seed: p.join(', ') }; }));
+    for (const w of found) if (!winners.some(v => same(v, w))) winners.push(w); keep(); tray();
+  });
 
   // ---- saving. The file carries its own recipe, and says 300 dpi.
   const crcs = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ n >>> 1 : n >>> 1; return n >>> 0; });
@@ -594,16 +651,21 @@ const Covers = (() => {
     const phys = new Uint8Array(9), v = new DataView(phys.buffer); v.setUint32(0, 11811); v.setUint32(4, 11811); phys[8] = 1; // dots per metre
     const note = new TextEncoder().encode('Description\0\0\0\0\0' + text); return new Blob([blob.slice(0, 33), chunk('pHYs', phys), chunk('iTXt', note), blob.slice(33)], { type: 'image/png' });
   }
-  async function save(size) {
-    if (busy) return; busy = true; $('small').disabled = $('large').disabled = true; $('status').textContent = 'Printing'; const p = Covers.plan(now);
+  async function save() {
+    if (busy) { stop = true; drop(); return; }
+    const size = +$('size').value, jobs = mode === 'tray' ? [...winners] : [Covers.settle(now)]; busy = true; stop = false; ++turn; drop(); dress(); let c = null, failed = '';
     try {
-      let c = view; if (size !== PREVIEW) { c = document.createElement('canvas'); c.width = c.height = size; await render(now, size, c.getContext('2d'), TILE, progress); }
-      const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); if (!blob) throw new Error('This browser cannot hold a picture that large');
-      const a = document.createElement('a'); a.href = URL.createObjectURL(await stamp(blob, `covers ${Covers.VERSION} | seed: ${p.seed} | style: ${p.style} | palette: ${p.palette}`));
-      a.download = `${p.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}-${p.style}-${p.palette.toLowerCase()}-v${Covers.VERSION}-${size}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); $('status').textContent = 'Saved';
-      if (c !== view) c.width = c.height = 0;
-    } catch (e) { $('status').textContent = e.message; alert(e.message); }
-    busy = false; progress(1); $('small').disabled = $('large').disabled = showing();
+      c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'), halt = new Promise((_, no) => { const t = setInterval(() => { if (stop || !busy) { clearInterval(t); no(new Error('stopped')); } }, 100); }); halt.catch(() => {});
+      for (let i = 0; i < jobs.length; i++) {
+        const w = jobs[i]; $('status').textContent = `Printing ${i + 1} of ${jobs.length}`;
+        await Promise.race([render(w, size, x, TILE, v => progress(Math.min(.999, (i + v * .95) / jobs.length)), () => !stop), halt]);
+        const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); if (!blob) throw new Error('This browser cannot hold a picture that large. Try a smaller size.'); if (stop) break;
+        const a = document.createElement('a'); a.href = URL.createObjectURL(await stamp(blob, `covers ${Covers.VERSION} | seed: ${w.seed} | style: ${w.style} | palette: ${w.palette}`));
+        a.download = `${w.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}-${w.style}-${w.palette.toLowerCase()}-v${Covers.VERSION}-${size}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        if (i < jobs.length - 1) await new Promise(ok => setTimeout(ok, 400)); // browsers drop downloads that come too fast
+      }
+    } catch (e) { if (!stop) failed = e.message; }
+    if (c) c.width = c.height = 0; const cut = stop; busy = stop = false; progress(1); dress(); $('status').textContent = failed || (cut ? 'Stopped' : 'Saved'); if (failed) alert(failed);
   }
 
   // ---- the address holds the recipe
@@ -614,11 +676,12 @@ const Covers = (() => {
     const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'); l.title = c ? name : 'Any palette'; r.type = 'radio'; r.name = 'colour'; r.value = name; r.setAttribute('aria-label', l.title);
     if (c) s.style.background = `linear-gradient(90deg, ${c.slice(1).map((v, i) => `${v} ${i * 20}% ${i * 20 + 20}%`).join(',')})`; else s.textContent = '?'; l.append(r, s); $('colours').append(l); r.onchange = () => { palette = name; again(); };
   }
-  $('seed').oninput = () => { $('go').hidden = !showing() && $('seed').value.trim() === now.seed; };
+  $('seed').oninput = () => { $('go').hidden = mode === 'one' && $('seed').value.trim() === now.seed; };
   $('controls').onsubmit = e => { e.preventDefault(); draw($('seed').value); };
-  $('random').onclick = fresh; $('grid').onclick = () => showing() ? draw(now.seed, true) : deal(); $('back').onclick = () => { if (trail.length && !busy) draw(trail.pop(), true); };
-  $('style').onchange = again; $('small').onclick = () => save(PREVIEW); $('large').onclick = () => save(LARGE);
-  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === 'ArrowRight') { e.preventDefault(); fresh(); } if (e.key === 'ArrowLeft') { e.preventDefault(); $('back').click(); } if (e.key === 'g') $('grid').click(); });
+  $('random').onclick = fresh; $('back').onclick = back; $('grid').onclick = () => mode === 'grid' ? draw(now, true) : cards.length ? grid() : deal(); $('winners').onclick = () => mode === 'tray' ? draw(now, true) : tray(); $('star').onclick = () => { if (!busy) star(now); };
+  $('style').onchange = again; $('count').onchange = deal; $('save').onclick = save; $('copy').onclick = copy;
+  addEventListener('resize', fit);
+  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'arrowright') { e.preventDefault(); fresh(); } if (k === 'arrowleft') { e.preventDefault(); back(); } if (k === 'g') $('grid').click(); if (k === 'w') $('winners').click(); if (k === 's' && mode === 'one') $('star').click(); });
   addEventListener('hashchange', () => draw(read()));
   draw(read());
 })();
