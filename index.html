@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>covers</title>
+<style>
+  :root { --ink: #1d1b19; --paper: #efece4; --mark: #b4502a; --deep: #8a3a1c; --tint: #f3c6a8; --h: 28px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: #d9d5cb; color: var(--ink); font: 12px/1 ui-monospace, Menlo, Consolas, monospace; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
+  #stage { flex: 1; min-height: 180px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
+  canvas { display: block; background: #fff; }
+  #view { width: min(100cqw, 100cqh, 900px); height: auto; aspect-ratio: 1; }
+  #sheet { display: grid; gap: 8px; grid-template-columns: repeat(4, 1fr); width: min(100cqw, 133cqh); }
+  @container (max-aspect-ratio: 1) { #sheet { grid-template-columns: repeat(3, 1fr); width: min(100cqw, 74cqh); } }
+  #sheet button { height: auto; border: 0; background: none; padding: 0; } #sheet button:hover { outline: 3px solid var(--mark); } #sheet canvas { width: 100%; height: auto; aspect-ratio: 1; }
+  [hidden] { display: none !important; }
+  #panel { position: relative; width: 100%; max-width: 620px; display: grid; gap: 6px; }
+  .row { display: grid; gap: 6px; align-items: center; }
+  #controls { grid-template-columns: var(--h) 1fr auto var(--h); }
+  #scene { grid-template-columns: minmax(0, 1fr) auto auto; }
+  #colours { grid-template-columns: repeat(12, 1fr); }
+  svg { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; pointer-events: none; }
+  input, button, select { font: inherit; color: inherit; margin: 0; border-radius: 0; }
+  button, .box { height: var(--h); border: 1.5px solid var(--ink); background: var(--paper); display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; min-width: 0; cursor: pointer; }
+  #back, #grid { padding: 0; }
+  button:hover, .box:hover { background: var(--tint); border-color: var(--mark); color: var(--deep); }
+  button:active, button[aria-pressed=true] { background: var(--mark); border-color: var(--mark); color: #fff; }
+  button:disabled { opacity: .35; cursor: default; background: var(--paper); border-color: var(--ink); color: inherit; }
+  .box { padding: 0 7px; position: relative; } .box select { appearance: none; -webkit-appearance: none; border: 0; background: none; flex: 1; min-width: 0; height: 100%; padding: 0 16px 0 0; cursor: pointer; outline: 0; }
+  .box.pick::after { content: ''; position: absolute; right: 9px; top: 50%; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+  #name, #name:hover { background: #fff; padding: 0; cursor: text; color: inherit; }
+  #seed { flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 8px; outline: 0; }
+  #go { height: 100%; border: 0; background: none; color: var(--mark); padding: 0 7px; }
+  #colours input { position: absolute; opacity: 0; width: 1px; height: 1px; } #colours label { position: relative; height: 22px; display: grid; align-items: center; cursor: pointer; }
+  #colours span { display: grid; place-items: center; height: 16px; border: 1.5px solid var(--ink); background: var(--paper); font-size: 10px; } #colours label:hover span { outline: 2px solid #dd8a5e; outline-offset: 1px; }
+  #colours input:checked + span, :focus-visible, .box:focus-within, #colours input:focus-visible + span { outline: 2px solid var(--mark); outline-offset: 1px; }
+  #bar { position: absolute; top: -6px; left: 0; height: 2px; width: 0; background: var(--mark); }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (pointer: coarse) { :root { --h: 38px; } input, select { font-size: 16px; } }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view" width="1200" height="1200" role="img" aria-label="Generated cover"></canvas><div id="sheet" hidden></div></div>
+<div id="panel">
+  <i id="bar" aria-hidden="true"></i>
+  <form id="controls" class="row">
+    <button type="button" id="back" title="Back (left arrow)" aria-label="Back" disabled><svg viewBox="0 0 16 16"><path d="M13 8H3M7 4 3 8l4 4"/></svg></button>
+    <div id="name" class="box"><input id="seed" autocomplete="off" spellcheck="false" maxlength="120" aria-label="Seed"><button id="go" title="Draw this seed" aria-label="Draw this seed" hidden><svg viewBox="0 0 16 16"><path d="M13 3v6H4M7 6 4 9l3 3"/></svg></button></div>
+    <button type="button" id="random" title="New seed (right arrow)">New</button>
+    <button type="button" id="grid" title="Twelve at once (G)" aria-label="Twelve at once" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z"/></svg></button>
+  </form>
+  <div id="scene" class="row">
+    <label class="box pick" title="Style"><select id="style" aria-label="Style"><option value="seed">Any style</option><option value="vista">Vista</option><option value="spiro">Spiro</option><option value="freakout">Freakout</option></select></label>
+    <button type="button" id="small" title="Download the preview, 1200 x 1200"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg>1200</button>
+    <button type="button" id="large" title="Redraw at 6000 x 6000 and download"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg>6000</button>
+  </div>
+  <div id="colours" class="row" role="radiogroup" aria-label="Palette"></div>
+  <span id="status" role="status"></span>
+</div>
+
+<!-- ENGINE: knows nothing about the page. Workers run this same block. -->
+<script id="engine">
+const Covers = (() => {
+  // Every picture lives in a unit square, so any size is the same drawing.
+  const VERSION = '0.1', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
+
+  // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
+  function stream(seed, part) {
+    let h = 2166136261; for (const c of (seed.trim().toLowerCase() + '/' + part)) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+    const f = () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    for (let i = 0; i < 4; i++) f();
+    const r = { f, range: (a, b) => a + (b - a) * f(), int: (a, b) => a + floor(f() * (b - a + 1)), pick: a => a[floor(f() * a.length)], chance: p => f() < p, sign: () => f() < .5 ? -1 : 1 };
+    r.shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = floor(f() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    return r;
+  }
+
+  // ---- inks: paper, key (the dark one), then four colours from dark to light.
+  // They print in reverse, light first and key last, so keep that order in new palettes.
+  const PALETTES = {
+    Sunstroke: ['#f4e6cb', '#2b1420', '#8c2a48', '#e4472b', '#f08a24', '#f6c445'],
+    Avocado: ['#f1e6c8', '#2a2417', '#b5451f', '#6f7a2b', '#d98324', '#e9c46a'],
+    Lido: ['#f6ecd4', '#142a44', '#1c8f98', '#f2634a', '#8fd0c4', '#f9c74f'],
+    Acid: ['#f8f0da', '#2b0a3d', '#ec2f78', '#10a898', '#ff8a00', '#ffd400'],
+    Grape: ['#f5e5d2', '#24103a', '#6b2fa0', '#e0408a', '#f79a5b', '#f5d06f'],
+    Airmail: ['#f3eee0', '#10203c', '#2f6fb5', '#d8332c', '#f1b52e', '#9cc5d8'],
+    Uranium: ['#ebebd0', '#0f1f1a', '#2f8550', '#f0562a', '#c3d82c', '#f3d86a'],
+    Basement: ['#eadcc0', '#1c1411', '#64392a', '#c65a1e', '#7f9288', '#e5a43e'],
+    Cassette: ['#f0e9da', '#1b1c30', '#2a62a8', '#e4572e', '#22b5b0', '#ffc929'],
+    Rosewater: ['#f7e4d6', '#3a1024', '#b81f5c', '#47798a', '#f0787a', '#f7b56a'],
+    Rust: ['#efe3d2', '#1c0b0a', '#8f3222', '#3f8f88', '#cf7a54', '#e2bd92'],
+  };
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+
+  // ---- the pen. Six plates (0 key, 1-4 colours, 5 spare) sit in the colour channels of two
+  // canvases. Drawing in one ink knocks the others out; `over` prints on top of them instead.
+  // Ink -1 is bare paper.
+  const plate = i => [i >= 0 && i < 3 ? ['#f00', '#0f0', '#00f'][i] : '#000', i >= 3 ? ['#f00', '#0f0', '#00f'][i - 3] : '#000'];
+  function pen(A, B, view) {
+    const both = (i, over, go) => plate(i).forEach((c, n) => { const x = n ? B : A; x.globalCompositeOperation = over ? 'lighter' : 'source-over'; x.fillStyle = x.strokeStyle = c; go(x); });
+    const p = {
+      fill: (path, i, over, rule = 'nonzero') => both(i, over, x => x.fill(path, rule)),
+      stroke: (path, i, w, over, cap = 'butt') => both(i, over, x => { x.lineWidth = w; x.lineCap = cap; x.lineJoin = 'round'; x.stroke(path); }),
+      flood: i => both(i, false, x => x.fillRect(-1, -1, 3, 3)),
+      clip: (path, go, rule = 'nonzero') => { for (const x of [A, B]) { x.save(); x.clip(path, rule); } go(); for (const x of [A, B]) x.restore(); },
+      // A picture made of bands: f(x, y) gives a height, inks says which ink each whole step gets.
+      field(f, inks) {
+        const { W, H, x0, y0, S } = view, a = new ImageData(W, H), b = new ImageData(W, H), n = inks.length, d = 1 / S; let up = new Float32Array(W + 1), row = new Float32Array(W + 1);
+        const line = (y, out) => { for (let x = 0; x <= W; x++) out[x] = f((x + x0 + .5) * d, (y + y0 + .5) * d); };
+        const put = (o, i, k) => { if (i >= 0 && k > 0) (i < 3 ? a : b).data[o + i % 3] += k * 255; };
+        line(0, up);
+        for (let y = 0; y < H; y++) {
+          line(y + 1, row);
+          for (let x = 0; x < W; x++) {
+            const v = up[x], turn = u => abs(u - n * round(u / n)), g = max(turn(up[x + 1] - v), turn(row[x] - v), 1e-6), e = round(v), o = (y * W + x) * 4, at = k => inks[((k % n) + n) % n];
+            a.data[o + 3] = b.data[o + 3] = 255;
+            if (g > 1.2) { for (let k = 0; k < n; k++) put(o, inks[k], 1 / n); continue; } // too fine to resolve: the average
+            const t = clamp((v - e) / g + .5); put(o, at(e), t); put(o, at(e - 1), 1 - t);
+          }
+          [up, row] = [row, up];
+        }
+        for (const [x, img] of [[A, a], [B, b]]) { const c = new OffscreenCanvas(W, H); c.getContext('2d').putImageData(img, 0, 0); x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.drawImage(c, 0, 0); x.restore(); }
+      },
+    };
+    return p;
+  }
+
+  // ---- shapes
+  const P = d => new Path2D(d);
+  const poly = pts => { const p = new Path2D(); pts.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); p.closePath(); return p; };
+  const open = pts => { const p = new Path2D(); pts.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); return p; };
+  const rect = (x, y, w, h) => { const p = new Path2D(); p.rect(x, y, w, h); return p; };
+  const disc = (x, y, r, ry = r, a = 0) => { const p = new Path2D(); p.ellipse(x, y, r, ry, a, 0, TAU); return p; };
+  const join = (...ps) => { const p = new Path2D(); ps.forEach(q => p.addPath(q)); return p; };
+  const ALL = rect(-.1, -.1, 1.2, 1.2);
+  const spline = (pts, p = new Path2D(), start = true) => { if (start) p.moveTo(...pts[0]); for (let i = 0; i < pts.length - 1; i++) { const a = pts[max(0, i - 1)], b = pts[i], c = pts[i + 1], d = pts[min(pts.length - 1, i + 2)]; p.bezierCurveTo(b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6, c[0] - (d[0] - b[0]) / 6, c[1] - (d[1] - b[1]) / 6, c[0], c[1]); } return p; };
+
+  // Tone the way a printer makes it: dots, or lines that swell. box is x, y, w, h.
+  function screen([bx, by, bw, bh], tone, { pitch = .008, angle = PI / 4, kind = 'dot' } = {}) {
+    const p = new Path2D(), cx = bx + bw / 2, cy = by + bh / 2, R = hypot(bw, bh) / 2 + pitch, ca = cos(angle), sa = sin(angle), n = Math.ceil(R / pitch), inside = (x, y) => x > bx - pitch && x < bx + bw + pitch && y > by - pitch && y < by + bh + pitch;
+    for (let j = -n; j <= n; j++) {
+      const v = j * pitch;
+      if (kind === 'dot') for (let i = -n; i <= n; i++) { const u = i * pitch, x = cx + u * ca - v * sa, y = cy + u * sa + v * ca; if (!inside(x, y)) continue; const t = clamp(tone(x, y)); if (t < .015) continue; const r = pitch * (t < .785 ? sqrt(t / PI) : mix(.5, .74, (t - .785) / .215)); p.moveTo(x + r, y); p.arc(x, y, r, 0, TAU); }
+      else {
+        const step = pitch * 1.5, m = Math.ceil(R / step); let run = [];
+        const flush = () => { if (run.length > 1) { run.forEach(([x, y, w], i) => { const X = x - w * -sa, Y = y - w * ca; i ? p.lineTo(X, Y) : p.moveTo(X, Y); }); run.reverse().forEach(([x, y, w]) => p.lineTo(x + w * -sa, y + w * ca)); p.closePath(); } run = []; };
+        for (let i = -m; i <= m; i++) { const u = i * step, x = cx + u * ca - v * sa, y = cy + u * sa + v * ca, t = inside(x, y) ? clamp(tone(x, y)) : 0; if (t > .01) run.push([x, y, t * pitch / 2]); else flush(); }
+        flush();
+      }
+    }
+    return p;
+  }
+
+  // ---- liquid fields, shared by Freakout and by other styles that borrow a sky
+  function wobble(r, amp, freq, layers = 3) {
+    const w = []; for (let i = 0; i < layers; i++) w.push([r.range(-1, 1) * freq * (1 + i * .7), r.range(-1, 1) * freq * (1 + i * .7), r.range(0, TAU), amp / (1 + i * .8)]);
+    return (x, y) => { let v = 0; for (const [a, b, c, k] of w) v += sin(a * x + b * y + c) * k; return v; };
+  }
+  function liquid(r, T, kind, c, cycle) { // cycle: how many bands before the inks repeat, so a swirl can close on itself
+    const amp = mix(.03, .13, T.energy), fq = mix(5, 11, T.density), wx = wobble(r, amp, fq), wy = wobble(r, amp, fq), bands = mix(7, 20, T.density), ph = r.range(0, 8);
+    if (kind === 'rings') { const sq = r.range(.75, 1.3); return (x, y) => { const u = x + wx(x, y) - c[0], v = y + wy(x, y) - c[1]; return hypot(u, v * sq) * bands * 1.5 + ph; }; }
+    if (kind === 'swirl') { const arms = max(1, round(r.range(12, 26) / cycle)) * r.sign(), tw = r.range(3, 9), n = cycle; return (x, y) => { const u = x - c[0] + wx(x, y) * .35, v = y - c[1] + wy(x, y) * .35, d = hypot(u, v) + 1e-4; return (atan2(v, u) / TAU * arms + pow(d, .6) * tw * .5) * n; }; }
+    if (kind === 'melt') { const dr = wobble(r, 1, 26, 4), a = r.range(.05, .16); return (x, y) => { const drip = pow(abs(dr(x, 0)), 1.5) * a * smooth(clamp(y * 1.4)); return (y - drip + wy(x, y * .3) * .8) * bands * 1.2 + ph; }; }
+    if (kind === 'kaleido') { const k = r.pick([3, 4, 5, 6, 8]), w = PI / k, f = r.range(9, 18), g = r.range(5, 12), e = r.range(1.5, 3.4), q = r.range(0, TAU); return (x, y) => { const u = x - c[0], v = y - c[1], d = hypot(u, v); let a = ((atan2(v, u) + PI / 2) % (2 * w) + 2 * w) % (2 * w); a = abs(a - w); const X = d * cos(a), Y = d * sin(a); return (sin(X * f + q) + cos(Y * g * 2 - q) + sin((X + Y) * g)) * e * .6 + d * bands * .9 + ph; }; }
+    /* pool */ const z = [...Array(r.int(3, 5))].map(() => [r.range(.05, .95), r.range(.05, .95), r.range(.6, 1.4) * r.sign()]); return (x, y) => { const u = x + wx(x, y) * .7, v = y + wy(x, y) * .7; let s = 0; for (const [a, b, m] of z) s += m * Math.log(hypot(u - a, v - b) + .06); return s * bands * .33 + ph; };
+  }
+  const there = a => [...a, ...a.slice(1, -1).reverse()]; // up the scale and back, so bands never jump
+
+  // ---- curves for Spiro
+  const trace = (n, f) => { const p = new Path2D(); for (let i = 0; i <= n; i++) { const [x, y] = f(i / n); i ? p.lineTo(x, y) : p.moveTo(x, y); } return p; };
+  function lens(r, T, c) { // bend the plane so nothing looks like it came out of the toy
+    const kind = r.pick(['none', 'twist', 'bulge', 'tilt', 'wave']), k = r.range(.4, 1) * r.sign(), a = r.range(0, TAU), ca = cos(a), sa = sin(a), q = r.range(6, 12);
+    return (x, y) => { let u = x, v = y; const d = hypot(u, v);
+      if (kind === 'twist') { const t = k * 2.2 * d, X = u * cos(t) - v * sin(t); v = u * sin(t) + v * cos(t); u = X; }
+      if (kind === 'bulge') { const s = 1 + abs(k) * .9 * Math.exp(-((u - ca * .2) ** 2 + (v - sa * .2) ** 2) * 14); u *= s; v *= s; }
+      if (kind === 'tilt') { const m = 1 / (1 + (u * ca + v * sa) * .9 * k); u *= m; v *= m; }
+      if (kind === 'wave') { u += sin(y * q + a) * .035 * T.energy * 2; v += sin(x * q - a) * .035 * T.energy * 2; }
+      return [c[0] + u, c[1] + v]; };
+  }
+  function figure(r, T, c, R, kind) { // returns groups of curves, to be inked one group each
+    const L = lens(r, T, c), groups = [], g = r.int(2, 3), many = T.density;
+    kind ||= r.pick(['rosette', 'rosette', 'envelope', 'envelope', 'trochoid', 'harmonograph']);
+    if (kind === 'trochoid') for (let k = 0; k < g; k++) {
+      const q = r.int(17, 41), pr = r.int(5, q - 5), t0 = r.range(0, TAU), out = r.chance(.35), a = R * r.range(.45, .62), b = R * r.range(.28, .42), s = out ? 1 : -1;
+      const gcd = (m, n) => n ? gcd(n, m % n) : m, z = gcd(q, pr), turns = pr / z;
+      groups.push([trace(9000, t => { const u = t * TAU * turns; return L(a * cos(u + t0) + b * cos(s * q / pr * u + t0), a * sin(u + t0) + b * sin(s * q / pr * u + t0)); })]);
+    }
+    else if (kind === 'rosette') { // banknote work: many sines sharing a pair of envelopes
+      const rings = r.int(2, 4); let edge = R * r.range(.06, .16);
+      for (let k = 0; k < rings; k++) {
+        const to = k === rings - 1 ? R : mix(edge, R, r.range(.35, .62)), mid = (edge + to) / 2, half = (to - edge) / 2 * r.range(1, 1.25), n = r.int(5, 16) * (k + 1), lines = round(mix(9, 26, many)), m = r.pick([2, 3, 4, 5, 6]) * r.int(1, 2), am = r.range(.15, .5), set = [];
+        for (let i = 0; i < lines; i++) { const ph = i / lines * TAU; set.push(trace(2200, t => { const a = t * TAU, d = mid + half * (1 - am + am * cos(m * a)) * sin(n * a + ph); return L(d * cos(a), d * sin(a)); })); }
+        groups.push(set); edge = to * r.range(.88, 1);
+      }
+    }
+    else if (kind === 'envelope') { // one closed curve sliding into another
+      for (let k = 0; k < g; k++) {
+        const n = r.int(2, 7), m = n + r.pick([1, 2, 3, 5]), lines = round(mix(28, 80, many)), a1 = r.range(.12, .4), tw = r.range(.3, 1.6) * r.sign(), t0 = r.range(0, TAU), set = [];
+        for (let i = 0; i < lines; i++) { const s = i / (lines - 1), sc = R * mix(.1, 1, pow(s, .85)), t1 = t0 + tw * s * 1.6; set.push(trace(900, t => { const a = t * TAU, d = sc * (1 + a1 * mix(cos(n * a), cos(m * a), s)) / (1 + a1); return L(d * cos(a + t1), d * sin(a + t1)); })); }
+        groups.push(set);
+      }
+    }
+    else for (let k = 0; k < g; k++) { // harmonograph
+      const fr = r.pick([[2, 3], [3, 4], [1, 2], [3, 5], [4, 5]]), de = r.range(.012, .03), e1 = r.range(-.02, .02), p1 = r.range(0, TAU), p2 = r.range(0, TAU), turns = round(mix(24, 60, many));
+      groups.push([trace(12000, t => { const u = t * TAU * turns, d = Math.exp(-u * de * .4) * R * .55; return L(d * (sin(fr[0] * u * .5 + p1) + sin((fr[1] + e1) * u * .5)), d * (sin(fr[1] * u * .5 + p2) + cos((fr[0] - e1) * u * .5))); })]);
+    }
+    return { groups, fine: kind === 'trochoid' ? 1.5 : kind === 'harmonograph' ? .85 : 1 };
+  }
+
+  // ---- STYLES. Each returns a list of steps for the pen.
+  const styles = {};
+
+  styles.spiro = (r, T) => {
+    const steps = [], add = f => steps.push(f), order = r.shuffle([1, 2, 3, 4]), dark = r.chance(.5), ground = dark ? r.pick([0, 0, 1]) : r.pick([-1, -1, 4, order[0]]);
+    add(p => p.flood(ground));
+    const c = r.chance(.45) ? [.5, .5] : [r.range(.2, .8), r.range(.2, .8)], R = c[0] === .5 ? r.range(.4, .52) : r.range(.6, .95), W = mix(.0026, .0011, T.density);
+    const inks = dark ? [-1, ...order.filter(i => i !== ground && i !== 1), 4] : [0, ...order.filter(i => i !== ground && i < 4)];
+    const kind = r.pick(['lines', 'lines', 'lines', 'lines', 'moire', 'whirl']);
+    if (kind === 'moire') { // two rulings interfering. The picture is in neither of them.
+      const n = round(mix(26, 60, T.density)), two = r.chance(.5), off = r.range(.03, .12), a = r.range(0, TAU), rings = (x, y, s) => { const p = new Path2D(); for (let i = 0; i < n * 2.4; i++) { const d = (i + .5) / n * .62 * s; p.moveTo(x + d, y); p.arc(x, y, d, 0, TAU); } return p; }, rays = (x, y) => { const p = new Path2D(), m = n * 3; for (let i = 0; i < m; i++) { const t = i / m * TAU, h = PI / m / 2; p.moveTo(x, y); p.lineTo(x + 2 * cos(t - h), y + 2 * sin(t - h)); p.lineTo(x + 2 * cos(t + h), y + 2 * sin(t + h)); p.closePath(); } return p; };
+      const w = .62 / n * .5, A = rings(...c, 1), B = two ? rings(c[0] + off * cos(a), c[1] + off * sin(a), r.range(1.02, 1.1)) : rays(c[0] + off * cos(a), c[1] + off * sin(a)), hole = disc(c[0] + off * 1.5 * cos(a + 2), c[1] + off * 1.5 * sin(a + 2), r.range(.16, .28));
+      add(p => { p.stroke(A, inks[0], w); two ? p.stroke(B, inks[1], w, !dark) : p.fill(B, inks[1], !dark); });
+      add(p => p.clip(hole, () => { p.flood(inks[1]); p.stroke(A, ground, w); two ? p.stroke(B, inks[2] ?? inks[0], w * .8) : p.fill(B, inks[2] ?? inks[0]); }));
+      return steps;
+    }
+    if (kind === 'whirl') { // nested shapes, each turned a little inside the last
+      const n = r.pick([3, 4, 5, 6, 8]), cnt = round(mix(18, 46, T.density)), tw = r.range(.05, .16) * r.sign(), sh = mix(.9, .955, T.density), cyc = there([ground, ...inks.slice(0, r.int(1, 3))]), dx = r.range(-.006, .006), dy = r.range(-.006, .006), soft = r.chance(.4), a0 = r.range(0, TAU), L = lens(r, T, c);
+      for (let i = 0; i < cnt; i++) { const d = R * 1.5 * pow(sh, i), t = a0 + tw * i, m = 120; const q = trace(n * m, u => { const s = u * n, k = floor(s) % n, v = s - floor(s), A1 = t + k / n * TAU, A2 = A1 + TAU / n; let x = mix(cos(A1), cos(A2), v), y = mix(sin(A1), sin(A2), v); if (soft) { const h = hypot(x, y); const b = .5; x = mix(x, x / h, b); y = mix(y, y / h, b); } return L(x * d + dx * i, y * d + dy * i); }); add(p => p.fill(q, cyc[(i + 1) % cyc.length])); }
+      return steps;
+    }
+    const pool = r.chance(.45), base = pool ? r.pick(inks.slice(1)) : ground;
+    if (pool) { const d = disc(...c, R * r.range(.55, .8)); add(p => p.fill(d, base)); }
+    const { groups, fine } = figure(r, T, c, R);
+    groups.forEach((g, k) => { let i = inks[k % inks.length]; if (i === base) i = dark ? -1 : 0; const path = join(...g); add(p => p.stroke(path, i, W * fine * (k ? 1 : 1.25), !dark && i >= 0)); });
+    if (r.chance(.35)) { const d = disc(...c, R * r.range(.05, .12)), i = r.pick(inks); add(p => p.fill(d, i)); }
+    return steps;
+  };
+
+  styles.freakout = (r, T) => {
+    const steps = [], add = f => steps.push(f), kind = r.pick(['field', 'field', 'field', 'ribbon', 'ribbon', 'check', 'bloom', 'bloom']), order = r.shuffle([1, 2, 3, 4]);
+    const scale = r.pick([[0, 1, 2, 3, 4, -1], [0, 2, 3, 4], [1, 2, 4, -1], [0, 1, 3, -1], [0, ...order.slice(0, 2), -1]]), c = [r.pick([.5, .5, r.range(.25, .75)]), r.pick([.5, r.range(.3, .7)])];
+    if (kind === 'field') {
+      const sort = r.pick(['rings', 'swirl', 'melt', 'kaleido', 'kaleido', 'pool', 'pool']), inks = there(scale), f = liquid(r, T, sort, sort === 'kaleido' ? [.5, .5] : c, inks.length); add(p => p.field(f, inks));
+      if (r.chance(.4) && sort !== 'melt') { const d = r.range(.1, .22), at = sort === 'kaleido' ? [.5, .5] : c, a = scale[0], b = scale.at(-1), m = order[0]; add(p => { p.fill(disc(...at, d * 1.12), a); p.fill(disc(...at, d), b); p.fill(disc(...at, d * .62), m); p.fill(disc(...at, d * .3), a); }); }
+    }
+    if (kind === 'check') { // op-art board, pushed out of flat
+      const n = mix(7, 16, T.density), wx = wobble(r, mix(.02, .07, T.energy), 8), wy = wobble(r, mix(.02, .07, T.energy), 8), b = [r.range(.25, .75), r.range(.25, .75), r.range(.25, .4), r.range(.4, .72)], a = r.range(-.5, .5), ca = cos(a), sa = sin(a), i1 = r.pick([0, 0, 1]), i2 = r.pick([-1, 4, 3]);
+      const warp = (x, y) => { let u = x + wx(x, y) - b[0], v = y + wy(x, y) - b[1]; const d = hypot(u, v) / b[2]; if (d < 1) { const s = mix(1 - b[3], 1, d * d * (2 - d * d)); u *= s; v *= s; } return [(u * ca - v * sa) * n, (u * sa + v * ca) * n]; };
+      const cell = (x, y) => { const [u, v] = warp(x, y); return sin(u * PI) * sin(v * PI); }; // sign gives the board, with true edges
+      add(p => p.field((x, y) => clamp(cell(x, y) * 40, -.98, .98) * .5 + 1, [i1, i2]));
+      const sun = disc(b[0], b[1], b[2] * 1.0), i3 = r.pick(order.filter(i => i !== i1 && i !== i2)); add(p => p.clip(sun, () => p.field((x, y) => clamp(cell(x, y) * 40, -.98, .98) * .5 + 1, [i1, i3])));
+    }
+    if (kind === 'ribbon') { // supergraphics: one course, many widths
+      const ground = r.pick([-1, 0, 4]); add(p => p.flood(ground));
+      for (let k = 0, m = r.int(1, 3); k < m; k++) {
+        const n = r.int(4, 6), w = r.range(.36, .62) / sqrt(m), cyc = r.shuffle([0, 1, 2, 3, 4, -1]).filter(i => i !== ground), q = new Path2D(), g = w * .62; let x = r.range(.1, .9), y = -.4, dir = 1;
+        // straights and half or quarter turns, like a road plan
+        q.moveTo(x, y); y = r.range(.1, .45); q.lineTo(x, y); const side = x < .5 ? 1 : -1, form = r.pick(['u', 'elbow', 's']);
+        if (form === 'elbow') { q.arc(x + side * g, y, g, side > 0 ? PI : 0, PI / 2, side > 0); q.lineTo(x + side * 3, y + g); }
+        if (form === 'u') { q.arc(x + side * g, y, g, side > 0 ? PI : 0, side > 0 ? 0 : PI, side > 0); q.lineTo(x + side * 2 * g, -.4); }
+        if (form === 's') { q.arc(x + side * g, y, g, side > 0 ? PI : 0, PI / 2, side > 0); const e = x + side * (g + r.range(.02, .2)); q.lineTo(e, y + g); q.arc(e, y + 2 * g, g, -PI / 2, side > 0 ? 0 : PI, side < 0); q.lineTo(e + side * g, 1.5); }
+        const flip = r.chance(.5), M = flip ? new DOMMatrix([1, 0, 0, -1, 0, 1]) : r.chance(.5) ? new DOMMatrix([0, 1, 1, 0, 0, 0]) : new DOMMatrix(), path = new Path2D(); path.addPath(q, M);
+        add(p => { p.stroke(path, ground, w * 1.1); for (let i = 0; i < n; i++) p.stroke(path, cyc[i % cyc.length], w * (1 - i / n) ); });
+      }
+      if (r.chance(.6)) { const at = [r.range(.2, .8), r.range(.2, .8)], d = r.range(.12, .24), n = r.int(3, 5), cyc = r.shuffle([0, 1, 2, 3, 4, -1]); add(p => { for (let i = 0; i < n; i++) p.fill(disc(...at, d * (1 - i / n)), cyc[i]); }); }
+    }
+    if (kind === 'bloom') { // petals inside petals
+      const n = r.pick([5, 6, 7, 8, 10, 12]), rings = round(mix(9, 20, T.density)), amp = r.range(.1, .34), pt = r.range(.6, 2.2), tw = r.range(-.05, .05) * T.energy * 2, a0 = -PI / 2, inks = there(scale), half = r.chance(.5), at = r.chance(.3) ? [.5, r.pick([0, 1])] : [.5, .5];
+      add(p => p.flood(inks[0]));
+      for (let i = 0; i < rings; i++) { const s = 1 - i / rings, d = 1.05 * s, k = half && i % 2 ? PI / n : 0, q = trace(1400, t => { const a = t * TAU, e = d * (1 - amp + amp * (2 * pow(abs(cos(n * a / 2)), pt) - 1)); return [at[0] + e * cos(a + a0 + k + tw * i), at[1] + e * sin(a + a0 + k + tw * i)]; }); add(p => p.fill(q, inks[(i + 1) % inks.length])); }
+    }
+    return steps;
+  };
+
+  // Vista: one impossible building, a land for it, and a sky that has got out of hand.
+  const SCHEMES = [ // ink slots: sky, second sky, sun, second sun, far land, near land, ground, stripe, lit face, shade
+    { sky: 4, sky2: 3, sun: 2, sun2: -1, far: 3, near: 2, ground: 1, mark: 0, lit: -1, dark: 0, mid: 1 },
+    { sky: 2, sky2: 3, sun: 4, sun2: -1, far: 1, near: 0, ground: 3, mark: 1, lit: -1, dark: 0, mid: 1 },
+    { sky: 0, sky2: 1, sun: 4, sun2: 2, far: 1, near: 2, ground: 3, mark: 0, lit: -1, dark: 0, mid: 2 },
+    { sky: 0, sky2: 1, sun: 2, sun2: 4, far: 1, near: 3, ground: 4, mark: 2, lit: -1, dark: 1, mid: 3 },
+    { sky: -1, sky2: 4, sun: 2, sun2: 3, far: 4, near: 3, ground: 1, mark: 0, lit: 4, dark: 0, mid: 2 },
+    { sky: 3, sky2: 4, sun: -1, sun2: 2, far: 2, near: 1, ground: 4, mark: 2, lit: -1, dark: 0, mid: 1 },
+    { sky: 1, sky2: 2, sun: 4, sun2: 3, far: 0, near: 2, ground: 4, mark: 3, lit: -1, dark: 0, mid: 3 },
+  ];
+
+  const buildings = {
+    // stacked saucers on one stem
+    saucers(k) { const { r, x, g, w, h, add, C } = k, n = r.int(2, 4), st = w * r.range(.07, .11); k.column(x, g - h, st, h);
+      for (let i = 0; i < n; i++) { const y = g - h * mix(.36, .97, n > 1 ? i / (n - 1) : 1), a = w * .5 * mix(1, .42, i / max(1, n - 1)) * (n === 2 && !i ? .8 : 1), b = a * .17; k.saucer(x, y, a, b); }
+      k.mast(x, g - h - w * .09, h * .22); },
+    // a stepped mass with a round hole clean through it
+    ring(k) { const { r, x, g, w, h, add, C, s } = k, n = r.int(3, 6), d = min(w, h) * .23, hy = g - h * .5, hole = disc(x, hy, d), t = w * .09;
+      const body = m => { const p = new Path2D(); p.moveTo(x - w / 2 + m, g); for (let i = 0; i < n; i++) { const e = w / 2 * (1 - i / n * .5), a = g - h * i / n, b = g - h * (i + 1) / n; p.lineTo(x - e + m, a); p.lineTo(x - e + m, b); } for (let i = n - 1; i >= 0; i--) { const e = w / 2 * (1 - i / n * .5), a = g - h * (i + 1) / n, b = g - h * i / n; p.lineTo(x + e + m, a); p.lineTo(x + e + m, b); } p.closePath(); return p; };
+      const face = body(0), back = new Path2D(); for (let i = 0; i <= 12; i++) back.addPath(body(s * t * i / 12));
+      const cut = join(ALL, disc(x, hy, d)); const through = new Path2D(); through.addPath(disc(x, hy, d));
+      add(p => p.clip(cut, () => { p.fill(back, C.dark); p.fill(face, C.lit); }, 'evenodd'));
+      add(p => p.clip(through, () => { const o = join(ALL, disc(x + s * t, hy, d)); p.fill(o, C.mid, false, 'evenodd'); }));
+      const lines = new Path2D(); for (let i = 1; i < n; i++) { const e = w / 2 * (1 - i / n * .5); lines.moveTo(x - e, g - h * i / n); lines.lineTo(x + e, g - h * i / n); } add(p => p.clip(cut, () => p.stroke(lines, C.dark, .0016), 'evenodd')); },
+    // arches within arches
+    gate(k) { const { r, x, g, w, h, add, C } = k, n = r.int(4, 7), c = there([C.lit, C.mid, C.dark]), leg = h - w / 2;
+      const arch = e => { const p = new Path2D(); p.moveTo(x - e, g); p.lineTo(x - e, g - leg); p.arc(x, g - leg, e, PI, 0); p.lineTo(x + e, g); p.closePath(); return p; };
+      const inner = .3; for (let i = 0; i < n; i++) { const o = w / 2 * mix(1, inner, i / n), q = w / 2 * mix(1, inner, (i + 1) / n), p2 = join(arch(o), arch(q)); add(p => p.fill(p2, c[i % c.length], false, 'evenodd')); } },
+    // a ball in a cradle
+    orb(k) { const { r, x, g, w, h, add, C, s } = k, R = min(w * .42, h * .42), y = g - h + R, n = r.int(3, 5);
+      for (let i = 0; i < n; i++) { const u = n > 1 ? i / (n - 1) * 2 - 1 : 0, q = poly([[x + u * R * .62 - .006, y + R * .4], [x + u * R * .62 + .006, y + R * .4], [x + u * R * 1.12 + .012, g], [x + u * R * 1.12 - .012, g]]); add(p => p.fill(q, u * s > .1 ? C.dark : C.mid)); }
+      k.ball(x, y, R); const band = disc(x, y, R * 1.32, R * .2), front = rect(x - R * 1.6, y, R * 3.2, R), ball = disc(x, y, R);
+      const slab = join(disc(x, y, R * 1.34, R * .21), disc(x, y - R * .03, R * 1.04, R * .11)); add(p => p.clip(front, () => p.fill(slab, C.lit, false, 'evenodd'))); add(p => p.clip(front, () => p.stroke(band, C.dark, .0018))); },
+    // slabs stacked wider as they rise
+    inverted(k) { const { r, x, g, w, h, add, C, s } = k, n = r.int(4, 7), d = w * .13 * s, t = h / n;
+      for (let i = 0; i < n; i++) { const e = w / 2 * mix(.2, 1, pow(i / (n - 1), 1.2)), y = g - t * i; k.box(x - e, y - t * .78, e * 2, t * .78, d * mix(.4, 1, i / n)); if (i < n - 1) { const f = e * .82; k.box(x - f, y - t, f * 2, t * .22, 0, C.dark); } } },
+    // soft towers with portholes
+    pills(k) { const { r, x, g, w, h, add, C, s } = k, n = r.int(3, 5), a = w / (n * .82), hs = r.shuffle([1, .8, .62, .9, .48]).slice(0, n);
+      hs.map((v, i) => [v, i]).sort((p, q) => q[0] - p[0]).forEach(([v, i]) => { const X = x - w / 2 + a / 2 + i * (w - a) / (n - 1), H = h * v, q = new Path2D(); q.roundRect(X - a / 2, g - H, a, H + a, a / 2); const cut = rect(X - a, g - H - .1, a * 2, H + .1), side = X + s * a * .12;
+        const dark = rect(min(side, side + s * a), g - H - .1, a, H + .2); add(p => p.clip(cut, () => { p.fill(q, C.lit); p.clip(q, () => p.fill(dark, C.dark)); }));
+        const m = floor((H - a * .55) / (a * .5)), eyes = new Path2D(); for (let j = 0; j < m; j++) { const y = g - H + a * (.55 + j * .5); eyes.moveTo(X - s * a * .16 + a * .12, y); eyes.arc(X - s * a * .16, y, a * .12, 0, TAU); } if (v > .55) add(p => p.fill(eyes, C.mid)); }); },
+    // three beams that cannot meet, and do. Corners in thirds of a triangle, one face turned twice.
+    tribar(k) { const { x, g, w, h, add, C } = k, R = min(w, h) * .74, y = g - R * .5, e = .105;
+      const at = q => { const p = [0, 0]; q.forEach((v, i) => { const a = -PI / 2 + i * TAU / 3; p[0] += v * R * cos(a); p[1] += v * R * sin(a); }); return [x + p[0], y + p[1]]; }, turn = (q, n) => n ? turn([q[2], q[0], q[1]], n - 1) : q;
+      const face = [[1 - e, e, 0], [e, 1 - e, 0], [e, 2 * e, 1 - 3 * e], [2 * e, 2 * e, 1 - 4 * e], [2 * e, 1 - 3 * e, e], [1 - e, 0, e]];
+      [0, 1, 2].forEach(n => { const q = poly(face.map(v => at(turn(v, n)))); add(p => p.fill(q, [C.lit, C.mid, C.dark][n])); }); },
+  };
+
+  styles.vista = (r, T) => {
+    const steps = [], add = f => steps.push(f), C = r.pick(SCHEMES), s = r.sign(), hz = r.range(.64, .82), night = C.sky === 0;
+    const sx = r.chance(.45) ? .5 : r.range(.22, .78), sr = r.range(.15, .34), sy = r.range(.24, max(.3, hz - sr * .4));
+    // -- sky
+    add(p => p.flood(C.sky));
+    const sky = r.pick(['flat', 'bands', 'rays', 'halo', 'tone', 'tone', 'liquid']);
+    if (sky === 'bands') { const n = r.int(4, 8), q = new Path2D(); for (let i = 0; i < n; i++) { const y = hz * pow((i + .5) / n, .8), t = hz / n * mix(.12, .85, i / n) * .7; q.rect(-.1, y, 1.2, t); } add(p => p.fill(q, C.sky2)); }
+    if (sky === 'rays') { const n = r.pick([12, 16, 18, 24]), q = new Path2D(); for (let i = 0; i < n; i++) { const a = i / n * TAU, b = a + PI / n; q.moveTo(sx, sy); q.lineTo(sx + 2 * cos(a), sy + 2 * sin(a)); q.lineTo(sx + 2 * cos(b), sy + 2 * sin(b)); q.closePath(); } add(p => p.fill(q, C.sky2)); }
+    if (sky === 'halo') { const n = r.int(3, 6), g = r.range(.05, .1); for (let i = n; i > 0; i--) { const q = disc(sx, sy, sr + g * i); add(p => p.fill(q, i % 2 ? C.sky2 : C.sky)); } }
+    if (sky === 'tone') { const up = r.chance(.5), q = screen([-.04, -.04, 1.08, hz + .06], (x, y) => pow(up ? 1 - y / hz : y / hz, 1.3) * .8, r.chance(.5) ? { pitch: .0085 } : { pitch: .011, angle: 0, kind: 'line' }); add(p => p.fill(q, C.sky2, true)); if (C.sky < 0 || night) steps[steps.length - 1] = p => p.fill(q, C.sky2); }
+    if (sky === 'liquid') { const inks = r.chance(.5) ? [C.sky, C.sky2] : [C.sky, C.sky2, C.sky, C.far], f = liquid(r, { ...T, density: T.density * .5 }, r.pick(['rings', 'pool', 'swirl']), [sx, sy], inks.length); add(p => p.field(f, inks)); }
+    if (night && sky !== 'liquid' && sky !== 'rays') { const q = new Path2D(), n = r.int(30, 90); for (let i = 0; i < n; i++) { const x = r.f(), y = r.f() * hz, d = r.chance(.12) ? .0032 : r.range(.0009, .0018); q.moveTo(x + d, y); q.arc(x, y, d, 0, TAU); } add(p => p.fill(q, -1)); }
+
+    // -- what hangs in it
+    const ball = (x, y, R, lit, dark) => { const d = disc(x, y, R), q = screen([x - R, y - R, 2 * R, 2 * R], (u, v) => { const a = (u - x) / R, b = (v - y) / R, z = sqrt(max(0, 1 - a * a - b * b)); return clamp(.62 - (-s * a * .62 - b * .45 + z * .62)) * 1.5; }, { pitch: .0075, angle: PI / 4 }); add(p => { p.fill(d, lit); p.clip(d, () => p.fill(q, dark, true)); }); };
+    const planet = (x, y, R, lit, dark, ring) => { const tilt = r.range(-.5, .5), a = R * r.range(1.6, 2), b = a * r.range(.16, .3), band = join(disc(x, y, a, b, tilt), disc(x, y, a * .74, b * .74, tilt)), front = poly([[-3, 0], [3, 0], [3, 3], [-3, 3]].map(([u, v]) => [x + u * cos(tilt) - v * sin(tilt), y + u * sin(tilt) + v * cos(tilt)])), gap = disc(x, y, a * .87, b * .87, tilt); add(p => { p.fill(band, ring, false, 'evenodd'); p.stroke(gap, dark, .0022); }); ball(x, y, R, lit, dark); add(p => p.clip(front, () => { p.fill(band, ring, false, 'evenodd'); p.stroke(gap, dark, .0022); })); };
+    const sun = r.pick(['rings', 'rings', 'sliced', 'planet', 'planet', 'ball', 'spiro']);
+    if (sun === 'rings') { const n = r.int(3, 6), c = there([C.sun, C.sun2, C.far === C.sun ? C.near : C.far].map(i => i === C.lit ? C.mid : i)); // a pale building would vanish against a pale ring
+      for (let i = 0; i < n; i++) { const q = disc(sx, sy, sr * (1 - i / n)); add(p => p.fill(q, c[i % c.length])); } }
+    if (sun === 'sliced') { const n = r.int(5, 8), d = disc(sx, sy, sr), q = new Path2D(); for (let i = 0; i < n; i++) q.rect(sx - sr, sy - sr * .15 + sr * 1.15 * i / n, sr * 2, sr * 1.15 / n * mix(.12, .72, i / n)); const cut = join(ALL, q); add(p => p.clip(cut, () => p.fill(d, C.sun), 'evenodd')); }
+    if (sun === 'planet') planet(sx, sy, sr * .72, C.sun, C.sky === 0 ? C.sky2 : 0, C.sun2);
+    if (sun === 'ball') ball(sx, sy, sr, C.sun, C.sky === 0 ? C.sky2 : 0);
+    if (sun === 'spiro') { const d = disc(sx, sy, sr * 1.08), { groups } = figure(r, { ...T, density: .35 }, [sx, sy], sr, r.pick(['rosette', 'envelope'])), a = join(...groups.flat()); add(p => { p.fill(d, C.sun); p.stroke(a, C.sun === 0 ? -1 : 0, .0016); }); }
+    if (r.chance(.6)) { const mx = clamp(sx + (sx > .5 ? -1 : 1) * r.range(.28, .5), .08, .92), my = r.range(.08, .3), mr = r.range(.022, .06); r.chance(.35) ? planet(mx, my, mr, C.sun2, C.sky === 0 ? C.sky2 : 0, C.sun) : ball(mx, my, mr, C.sun2, C.sky === 0 ? C.sky2 : 0); }
+
+    // -- land behind
+    const land = r.pick(['dunes', 'mesa', 'spires', 'peaks', 'none']), ridge = (y, amp, ink, sort) => { let pts = [];
+      if (sort === 'dunes') { const n = r.int(3, 5); for (let i = 0; i <= n; i++) pts.push([-.1 + 1.2 * i / n, y - (i % 2 ? amp : amp * .15) * r.range(.6, 1)]); const q = spline(pts); q.lineTo(1.2, 1.2); q.lineTo(-.2, 1.2); q.closePath(); add(p => p.fill(q, ink)); return; }
+      if (sort === 'mesa') { let x = -.1, up = r.chance(.5); while (x < 1.1) { const w = up ? r.range(.14, .34) : r.range(.1, .3), t = up ? amp * r.pick([1, 1, .55]) : 0; if (up) pts.push([x, y], [x + t * .5, y - t * .45], [x + t * .55, y - t], [x + w, y - t], [x + w + t * .05, y - t * .45], [x + w + t * .55, y]); x += w + t * .6; up = !up; } }
+      if (sort === 'spires') { let x = -.05; while (x < 1.1) { const w = r.range(.018, .04), t = amp * r.range(.5, 1.7); pts.push([x - w * 1.7, y], [x - w * .55, y - t * .8], [x - w * .25, y - t], [x + w * .25, y - t], [x + w * .5, y - t * .75], [x + w * 1.6, y]); x += w * 3 + r.range(.02, .2); } }
+      if (sort === 'peaks') { let x = -.1; while (x < 1.1) { const w = r.range(.12, .3); pts.push([x, y - amp * r.range(0, .25)], [x + w * r.range(.4, .6), y - amp * r.range(.7, 1.5)]); x += w; } }
+      const q = poly([[-.2, 1.2], [-.2, y], ...pts, [1.2, y], [1.2, 1.2]]); add(p => p.fill(q, ink)); return q; };
+    if (land !== 'none') { ridge(hz + .002, r.range(.07, .13), C.far, land); if (r.chance(.6)) ridge(hz + .002, r.range(.02, .05), C.near, land === 'spires' ? 'dunes' : land); }
+
+    // -- ground
+    const floorp = rect(-.1, hz, 1.2, 1); add(p => p.fill(floorp, C.ground));
+    const gr = r.pick(['plain', 'rays', 'board', 'strips', 'contour', 'plain']), vx = r.range(.3, .7);
+    if (gr === 'rays') { const q = new Path2D(), n = 13; for (let i = -n; i <= n; i++) { q.moveTo(vx + i * .012, hz); q.lineTo(vx + i * .24, 1.05); q.lineTo(vx + (i + .5) * .24, 1.05); q.lineTo(vx + (i + .5) * .012, hz); q.closePath(); } add(p => p.fill(q, C.mark)); }
+    if (gr === 'board') { const q = new Path2D(), z = v => hz + (1.02 - hz) / v; for (let j = 0; j < 16; j++) for (let i = -30; i <= 30; i++) if ((i + j) % 2 === 0) { const a = z(1 + j * .55), b = z(1 + (j + 1) * .55), ka = (a - hz) / (1.02 - hz), kb = (b - hz) / (1.02 - hz), u = .17; q.moveTo(vx + i * u * ka, a); q.lineTo(vx + (i + 1) * u * ka, a); q.lineTo(vx + (i + 1) * u * kb, b); q.lineTo(vx + i * u * kb, b); q.closePath(); } add(p => p.fill(q, C.mark)); }
+    if (gr === 'strips') { const q = new Path2D(); for (let i = 1; i < 7; i++) { const y = hz + (1 - hz) * pow(i / 7, 1.8); q.rect(-.1, y, 1.2, (1 - hz) * .02 * i); } add(p => p.fill(q, C.mark)); }
+    if (gr === 'contour') { for (let i = 0; i < 4; i++) { const y = hz + (1 - hz) * (.22 + i * .24), a = r.range(.01, .035) * (i + 1) * .6; const q = spline([-.1, .2, .5, .8, 1.1].map((x, j) => [x, y + (j % 2 ? a : -a) * (i % 2 ? 1 : -1)])); q.lineTo(1.2, 1.2); q.lineTo(-.2, 1.2); q.closePath(); const ink = [C.near, C.ground, C.mark, C.ground][i]; add(p => p.fill(q, ink)); } }
+
+    // -- the building
+    const h = mix(.34, .6, T.weight) * r.range(.9, 1.1), w = h * r.range(.75, 1.05), x = abs(sx - .5) < .08 && r.chance(.5) ? .5 : clamp(1 - sx + r.range(-.08, .08), .3, .7), g = hz + (1 - hz) * r.range(.16, .4);
+    const k = { r, x, g, w, h, s, add, C,
+      box(x, y, w, h, d = 0, ink = C.lit) { const f = rect(x, y, w, h), X = d > 0 ? x + w : x, e = abs(d) * .42, side = poly([[X, y], [X + d, y - e], [X + d, y + h - e], [X, y + h]]), top = poly([[x, y], [x + d, y - e], [x + w + d, y - e], [x + w, y]]); add(p => { if (d) { p.fill(side, C.dark); p.fill(top, C.mid); } p.fill(f, ink); }); },
+      column(x, y, w, h) { const f = rect(x - w / 2, y, w, h), q = rect(s > 0 ? x + w * .08 : x - w / 2, y, w * .42, h); add(p => { p.fill(f, C.lit); p.fill(q, C.dark); }); },
+      ball: (x, y, R) => ball(x, y, R, C.lit, C.dark),
+      mast(x, y, h) { const q = poly([[x - .003, y + h * .6], [x - .0008, y - h * .4], [x + .0008, y - h * .4], [x + .003, y + h * .6]]), e = disc(x, y - h * .4, .006); add(p => { p.fill(q, C.dark === C.sky ? C.lit : C.dark); p.fill(e, C.sun); }); },
+      saucer(x, y, a, b) { // a lens: lit roof, dark belly, a strip of windows between
+        const top = new Path2D(), low = new Path2D(); top.moveTo(x - a, y); top.bezierCurveTo(x - a * .5, y - b * .5, x - a * .4, y - b * 1.9, x, y - b * 1.9); top.bezierCurveTo(x + a * .4, y - b * 1.9, x + a * .5, y - b * .5, x + a, y); top.closePath(); low.moveTo(x - a, y); low.bezierCurveTo(x - a * .5, y + b * .3, x - a * .25, y + b * 1.6, x, y + b * 1.6); low.bezierCurveTo(x + a * .25, y + b * 1.6, x + a * .5, y + b * .3, x + a, y); low.closePath();
+        const n = max(6, round(a / .012)), q = new Path2D(); for (let i = 0; i < n; i++) { const u = (i + .5) / n * 2 - 1; q.rect(x + u * a * .62 - a * .22 / n, y - b * .32, a * .44 / n * 1.6, b * .3); }
+        const sh = rect(s > 0 ? x + a * .15 : x - a, y - 2 * b, a * .85, 2 * b), hat = screen([x - a, y - 2 * b, 2 * a, 2 * b], (u) => clamp(((u - x) / a * s - .05) * 1.3), { pitch: .0062 });
+        add(p => { p.fill(low, C.dark === C.sky ? C.mid : C.dark); p.fill(top, C.lit); p.clip(top, () => p.fill(hat, C.mid, true)); p.fill(q, C.dark); }); } };
+    const kind = r.pick(Object.keys(buildings));
+    // its shadow, thrown along the ground
+    const wide = { orb: .8, saucers: .5, inverted: .45, tribar: .8 }[kind] ?? 1, L = (1 - hz) * r.range(.35, .6), sh = poly([[x - w * wide / 2, g], [x + w * wide / 2, g], [x + w * wide / 2 + s * w * 1.1, g + L * .55], [x - w * wide / 2 + s * w * 1.1, g + L * .55]]);
+    const si = C.ground === 0 ? 1 : 0; add(p => p.fill(sh, si));
+    buildings[kind](k);
+    if (r.chance(.55)) { // someone, for scale
+      const px = clamp(x - s * w * r.range(.75, 1.1), .08, .92), py = g + (1 - g) * r.range(.25, .55), m = .02, q = new Path2D(), ink = C.ground === 0 || (C.mark === 0 && gr !== 'plain') ? -1 : 0; q.moveTo(px + m * .13, py - m); q.arc(px, py - m, m * .13, 0, TAU); q.roundRect(px - m * .16, py - m * .84, m * .32, m * .84, m * .12); add(p => p.fill(q, ink)); }
+    return steps;
+  };
+
+  // ---- plan and print
+  const STYLES = ['vista', 'spiro', 'freakout'];
+  // What a picture is made from. `traits` run 0 to 1 and come from the seed for now; a sound
+  // file can supply them instead without the styles knowing the difference.
+  function plan({ seed, style, palette, traits = {} }) {
+    const r = stream(seed, 'plan'), a = r.pick(STYLES), b = r.pick(Object.keys(PALETTES)), t = stream(seed, 'traits'), T = {};
+    for (const k of ['energy', 'density', 'weight']) { const v = t.f(); T[k] = clamp(traits[k] ?? v); }
+    style = styles[style] ? style : a; palette = PALETTES[palette] ? palette : b;
+    const steps = styles[style](stream(seed, style), T), fr = stream(seed, 'frame'), frame = fr.f();
+    if (frame < .22) { const m = fr.range(.035, .06), q = join(rect(-1, -1, 3, 3)); q.roundRect(m, m, 1 - 2 * m, 1 - 2 * m, fr.pick([0, .03, .09])); steps.push(p => p.fill(q, -1, false, 'evenodd')); }
+    const pr = stream(seed, 'press'), slip = [...Array(6)].map((_, i) => { const a = pr.range(0, TAU), d = i ? pr.range(.0002, .0011) : 0; return [cos(a) * d, sin(a) * d]; });
+    return { seed, style, palette, traits: T, steps, slip, salt: floor(pr.f() * 1e9) };
+  }
+
+  // Prints one tile of a picture that is `size` pixels square.
+  function print(plan, size, x0 = 0, y0 = 0, w = size, h = size) {
+    const m = Math.ceil(size * .0012) + 2, W = w + 2 * m, H = h + 2 * m, ctx = [0, 1].map(() => { const x = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }); x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.setTransform(size, 0, 0, size, m - x0, m - y0); return x; });
+    const p = pen(...ctx, { W, H, x0: x0 - m, y0: y0 - m, S: size }); for (const s of plan.steps) s(p);
+    const src = ctx.map(x => x.getImageData(0, 0, W, H).data), out = new ImageData(w, h), o = out.data, [paper, ...inks] = PALETTES[plan.palette].map(rgb);
+    const run = inks.map((c, i) => ({ i, c })).reverse().map(({ i, c }) => { // light inks first, key last
+      const dx = plan.slip[i][0] * size, dy = plan.slip[i][1] * size, ix = floor(dx), iy = floor(dy), fx = dx - ix, fy = dy - iy;
+      return { d: src[i < 3 ? 0 : 1], ch: i % 3 + ((iy * W + ix) * 4), c, a: (1 - fx) * (1 - fy) / 255, b: fx * (1 - fy) / 255, e: (1 - fx) * fy / 255, f: fx * fy / 255 };
+    });
+    // Grain is laid in the unit square too, so it does not shrink when the picture grows.
+    const N = 1300, hash = (x, y, s) => { let v = Math.imul(x, 374761393) + Math.imul(y, 668265263) + s | 0; v = Math.imul(v ^ v >>> 13, 1274126177); return ((v ^ v >>> 16) >>> 0) / 4294967296; };
+    const fleck = (x, y, gx, gy) => { const u = (x + x0 + .5) / size * N - gx - .35 - .3 * hash(gx, gy, 5), v = (y + y0 + .5) / size * N - gy - .35 - .3 * hash(gx, gy, 9); return .3 * clamp((.36 - sqrt(u * u + v * v)) * size / N + .5); }; // a round pinhole in the ink
+    const R4 = W * 4;
+    for (let y = 0, q = 0; y < h; y++) { const gy = (y + y0) / size * N | 0, cy = (y + y0) / size * 90, ry = cy | 0, ty = smooth(cy - ry);
+      for (let x = 0; x < w; x++, q += 4) {
+        const k = ((y + m) * W + x + m) * 4, gx = (x + x0) / size * N | 0, cx = (x + x0) / size * 90, rx = cx | 0, tx = smooth(cx - rx);
+        const g = hash((x + x0) / size * 3000 | 0, (y + y0) / size * 3000 | 0, plan.salt), pin = hash(gx, gy, plan.salt + 1), cloud = mix(mix(hash(rx, ry, plan.salt), hash(rx + 1, ry, plan.salt), tx), mix(hash(rx, ry + 1, plan.salt), hash(rx + 1, ry + 1, plan.salt), tx), ty);
+        const hold = 1 - .035 * cloud - g * .05 - (pin > .994 - .012 * cloud ? fleck(x, y, gx, gy) : 0); // how much ink the paper took
+        let R = paper[0], G = paper[1], B = paper[2];
+        for (const l of run) { const d = l.d, n = k + l.ch; let v = d[n] * l.a + d[n + 4] * l.b + d[n + R4] * l.e + d[n + R4 + 4] * l.f; if (v < .004) continue; v *= hold; const c = l.c, t = .28, u = 1 - t; R += v * (c[0] * (u + t * R / 255) - R); G += v * (c[1] * (u + t * G / 255) - G); B += v * (c[2] * (u + t * B / 255) - B); }
+        o[q] = R + .5; o[q + 1] = G + .5; o[q + 2] = B + .5; o[q + 3] = 255;
+      } }
+    return out;
+  }
+
+  // Project names: half hardware, half humanities. Variety comes from structure and from
+  // broken and invented words, not only from the lists. No name opens with an article,
+  // and none has punctuation: letters, figures and spaces only.
+  const list = t => t.trim().split(/\s+/).map(w => w.replace(/_/g, ' '));
+  const words = {
+    lore: list(`elegy palinode lacuna marginalia antiphon caesura threnody apocrypha penumbra litany aubade nocturne codex chiasmus sibyl lethe orpheus icarus cassandra ovid sappho heraclitus lucretius zeno boethius hecate charon tiresias antigone vesper canticle eclogue georgic stanza enjambment palimpsest colophon incunabula anaphora aporia catharsis hamartia hubris peripety anagnorisis strophe epode dithyramb villanelle sestina madrigal requiem compline matins lauds psalter breviary gloss exegesis hermeneut syllogism enthymeme zeugma litotes synecdoche metonym ellipsis errata addendum ibid proem envoi cento pastoral idyll satyr daphne ariadne philoctetes lysistrata persephone hesperus ultima_thule arcadia elysium golgotha babel nineveh carthage ilium ithaca tartarus parnassus helicon plotinus hypatia abelard petrarch cavafy mimesis tenebrae pieta triptych grisaille sfumato contrapposto pentimento cartouche frieze memento vanitas`),
+    part: list(`manifold gasket flange intake culvert bulkhead stator busbar plenum sluice gantry baffle truss weir condenser damper coupling shim trunnion gimbal spillway caisson penstock armature solenoid grommet ferrule spandrel purlin lintel corbel pylon revetment cofferdam sump scupper downcomer riser header lateral bypass interlock relay shunt rheostat thermocouple transducer waveguide klystron magnetron cavity collimator dewar cryostat autoclave retort crucible hopper chute conveyor windlass capstan bollard fairlead turnbuckle clevis detent escapement governor flywheel crankcase journal bearing bushing sleeve collar yoke cradle pedestal plinth footing pile raft membrane diaphragm bellows impeller diffuser scrubber separator settling_tank standpipe hydrant louver soffit fascia parapet expansion_joint cold_joint formwork rebar tendon anchorage`),
+    state: list(`lateral inverted sealed dry cold blind deferred shunted nominal passive redundant annealed slack floating cantilevered prestressed ungrounded isolated bypassed quiescent decoupled derated throttled purged drained evacuated oblique transverse axial skewed truncated folded nested mirrored offset countersunk recessed submerged buried exposed unlined uncured cured scored split tapered stepped staggered interrupted intermittent continuous reversible irreversible provisional interim residual latent ambient tacit surplus orphaned mothballed demobilized unclaimed`),
+    mood: list(`halcyon vespertine lachrymal orphic pelagic crepuscular numinous saturnine mercurial elegiac sublunary inchoate ineffable antediluvian penitent contrite apostate heretical canonical pastoral bucolic stygian lapidary sibylline delphic hermetic gnostic platonic eleatic stoic ascetic cloistered votive funerary ossuary nuptial filial prodigal quixotic faustian byzantine hibernal estival autumnal diurnal somnolent insomniac amnesiac aphasic glossolalic oracular plaintive wistful rueful unrequited unsent posthumous anonymous attributed pseudonymous untranslated`),
+    stuff: list(`salt brine tallow graphite ozone mercury pumice gypsum bitumen lampblack vellum beeswax camphor amber bakelite selenium cinnabar antimony bismuth borax alum lye quicklime slag clinker ash soot silt loess marl basalt obsidian mica talc chalk ochre verdigris shellac pitch resin rosin paraffin naphtha ether helium argon xenon tritium deuterium heavy_water static fog dew rime hoarfrost smoke echo hum dusk`),
+    note: list(`by_others to_remain not_used load_bearing left_hand unwitnessed see_note typical do_not_scale approximate field_verify no_return in_situ as_built as_found not_in_contract not_shown hold spare dead_end void match_existing abandon_in_place remove_and_salvage for_reference_only superseded reissued withdrawn pending_grief out_of_true true_north no_drawing other_side_similar opposite_hand protect_in_place existing refused at_rest under_protest beyond unattended for_the_duration`),
+    order: list(`abandon_in_place do_not_energize verify_in_field hold_for_instruction return_to_sender leave_as_is do_not_open_from_this_side no_further_action seal_and_forget burn_after_grouting not_for_construction this_side_up use_no_hooks no_step stand_clear remain_on_station keep_dry keep_frozen expect_delays void_if_removed lift_here cut_along_line break_glass wait_for_tone await_further_silence cease_and_annotate observe_from_a_distance do_not_look_directly nothing_follows end_of_section intentionally_left_blank all_dimensions_approximate no_equivalent accept_no_substitute as_directed_by_no_one continue_until_told_otherwise do_not_repair replace_in_kind repeat_as_necessary allow_to_settle permit_no_echo maintain_vacuum maintain_dignity fail_closed fail_open fail_beautifully normally_open normally_closed dead_slow stop_all_engines bury_the_drawings refer_to_missing_sheet consult_the_original assume_nothing`),
+    act: list(`seal vent bury drain invert ground isolate purge anneal decommission annotate evacuate disregard withhold reissue suspend salvage return dismantle unseal calibrate mourn forgive translate exhume requisition embalm silence number unname`),
+    when: list(`in_place by_hand before_dusk on_arrival in_transit without_comment in_triplicate if_found when_dry at_low_tide after_use under_load from_memory pending_review against_advice until_further_notice in_sequence before_reading as_required with_regret`),
+    head: list(`noct litho palim thermo hydro crypto psycho umbra pneuma hiero chrono myco sono helio seleno necro oneiro mnemo lachry vesper aero cata meta para peri iso hypo hyper endo exo xeno auto theo logo melo patho somni luci ferro magneto pyro cryo baro tele omni nihil`),
+    tail: list(`stat clave drome phage graph lith scope trope sonde gyre valve duct flux phone gram meter tron cline sphere thane plex type mance pause stasis crat pyre glyph nome dyne cyte vane lux morph taph`),
+  };
+  function randomSeed() {
+    const pick = a => a[Math.floor(Math.random() * a.length)], p = k => pick(words[k]), L = () => pick([...'BCDFGHJKLMNPRTVX']), n = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+    const coin = () => { const a = p('head'), b = p('tail'); return a.at(-1) === b[0] ? a + b.slice(1) : /[^aeiour]$/.test(a) && /^[^aeiouy]/.test(b) ? a + 'o' + b : a + b; };
+    const clip = w => { w = w.replace(/ .*/, ''); const m = w.match(/^[^aeiou]*[aeiou]+[^aeiou]{1,2}/); return m && m[0].length > 3 ? m[0] : w.slice(0, 4); };
+    const forms = [
+      () => `${p('mood')} ${p('part')}`, () => `${p('lore')} ${p('part')}`, () => `${p('state')} ${p('lore')}`, () => `${p('part')} ${p('mood')}`, () => `${p('lore')} ${p('note')}`, () => `${p('part')} ${p('note')}`,
+      () => `${coin()} ${p('part')}`, () => `${coin()} ${p('note')}`, () => `${p('state')} ${coin()}`, () => `${p('mood')} ${coin()}`, () => `${p('lore')} ${p('stuff')}`, () => `${coin()} ${p('stuff')}`,
+      () => `${p('stuff')} ${p('part')} ${p('state')}`, () => `${p('mood')} ${p('stuff')} ${p('part')}`, () => `${clip(p('lore'))} ${p('part')}`, () => `${clip(p('part'))} ${clip(p('lore'))} ${p('part')}`, () => `${clip(p('mood'))} ${coin()}`,
+      () => `${p('lore')} ${p('part')} rev ${L()}`, () => `${p('part')} ${L()} ${p('lore')}`, () => `${coin()} type ${L()}`, () => `${L()}${L()} ${p('lore')}`, () => `${p('part')} ${p('lore')}`, () => `${p('lore')} ${p('note')}`];
+    for (;;) {
+      const roll = Math.random(); let v = roll < .025 ? p('order') : roll < .085 ? `${p('act')} ${p(Math.random() < .5 ? 'lore' : 'part')} ${p('when')}` : pick(forms)(); if (roll < .085) { if (v.length <= 38) return v; continue; } // an order takes no number
+      if (v.length > 34 || new Set(v.match(/[a-z]{3,}/g)).size < v.match(/[a-z]{3,}/g).length) continue;
+      if (Math.random() < .1) v += pick([() => ` ${n(11, 989)}`, () => ` ${n(2, 9)}`, () => ` mk ${n(2, 9)}`, () => ` ${L()}${n(2, 99)}`, () => ` ${n(2, 48)}${L()}`])();
+      return v;
+    }
+  }
+
+  return { VERSION, STYLES, PALETTES, plan, print, randomSeed };
+})();
+</script>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id), PREVIEW = 1200, LARGE = 6000, TILE = 750, THUMB = 360;
+  const view = $('view'), ctx = view.getContext('2d'), trail = [];
+  let now = null, palette = 'seed', cards = [], turn = 0;
+
+  // ---- each core prints tiles; every worker rebuilds the picture from its seed
+  const code = $('engine').textContent + `
+    let key = '', P; onmessage = e => { const { n, spec, size, x, y, w, h } = e.data, k = JSON.stringify(spec);
+      try { if (k !== key) { P = Covers.plan(spec); key = k; } const img = Covers.print(P, size, x, y, w, h); postMessage({ n, img }, [img.data.buffer]); } catch (err) { postMessage({ n, error: String(err) }); } };`;
+  let crew = [], queue = [], count = 0; const waiting = new Map();
+  try { const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); for (let i = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)); i > 0; i--) { const w = new Worker(url); w.onmessage = e => { w.busy = false; settle(e.data); hand(); }; w.onerror = () => { crew = []; const left = [...waiting.values()]; queue = left.map(v => v.job); hand(); }; crew.push(w); } } catch { crew = []; }
+  function settle({ n, img, error }) { const v = waiting.get(n); if (!v) return; waiting.delete(n); error ? v.no(new Error(error)) : v.ok(img); }
+  function hand() {
+    if (crew.length) { for (const w of crew) if (!w.busy && queue.length) { w.busy = true; w.postMessage(queue.shift()); } return; }
+    const j = queue.shift(); if (j) setTimeout(() => { try { settle({ n: j.n, img: Covers.print(Covers.plan(j.spec), j.size, j.x, j.y, j.w, j.h) }); } catch (e) { settle({ n: j.n, error: String(e) }); } hand(); }); // no workers: one core does it all
+  }
+  const tile = (spec, size, x, y, w, h) => new Promise((ok, no) => { const job = { n: ++count, spec, size, x, y, w, h }; waiting.set(job.n, { ok, no, job }); queue.push(job); hand(); });
+  function drop() { for (const j of queue) waiting.delete(j.n); queue = []; } // forget work nobody is waiting for
+  async function render(spec, size, c, step, on = () => {}, live = () => true) {
+    const jobs = []; let k = 0; for (let y = 0; y < size; y += step) for (let x = 0; x < size; x += step) jobs.push(tile(spec, size, x, y, Math.min(step, size - x), Math.min(step, size - y)).then(img => { if (live()) { c.putImageData(img, x, y); on(++k / jobs.length); } }));
+    await Promise.all(jobs);
+  }
+
+  // ---- what is asked for: a seed, and anything the seed is not allowed to decide.
+  // A later version can add `traits` measured from a sound file here.
+  const recipe = seed => ({ seed, style: $('style').value, palette });
+  const progress = v => { $('bar').style.width = v < 1 ? v * 100 + '%' : 0; };
+  let busy = false;
+
+  async function draw(seed, back) {
+    if (busy) return; seed = seed.trim() || Covers.randomSeed(); if (!back && now && now.seed !== seed) trail.push(now.seed);
+    now = recipe(seed); $('seed').value = seed; $('go').hidden = true; $('back').disabled = !trail.length; sheet(false); note(); mark();
+    const id = ++turn; drop(); await render(now, PREVIEW, ctx, 400, progress, () => id === turn);
+  }
+  function mark() { const p = Covers.plan(now); view.title = `${p.style}, ${p.palette}`; }
+
+  // ---- twelve at once: how a cover really gets seen
+  function sheet(open) { $('sheet').hidden = !open; view.hidden = open; $('grid').setAttribute('aria-pressed', open); $('small').disabled = $('large').disabled = open; }
+  function deal(fresh = true) {
+    if (busy) return; if (fresh || !cards.length) cards = Array.from({ length: 12 }, Covers.randomSeed); sheet(true); const id = ++turn; drop(); $('sheet').textContent = '';
+    for (const seed of cards) { const b = document.createElement('button'), c = document.createElement('canvas'); c.width = c.height = THUMB; b.type = 'button'; b.title = seed; b.setAttribute('aria-label', seed); b.append(c); b.onclick = () => draw(seed); $('sheet').append(b); render(recipe(seed), THUMB, c.getContext('2d'), THUMB, undefined, () => id === turn); }
+  }
+  const showing = () => !$('sheet').hidden, again = () => showing() ? deal(false) : draw(now.seed, true), fresh = () => showing() ? deal() : draw(Covers.randomSeed());
+
+  // ---- saving. The file carries its own recipe, and says 300 dpi.
+  const crcs = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ n >>> 1 : n >>> 1; return n >>> 0; });
+  function chunk(type, data) { const b = new Uint8Array(data.length + 12), v = new DataView(b.buffer); v.setUint32(0, data.length); b.set([...type].map(c => c.charCodeAt(0)), 4); b.set(data, 8); let c = ~0; for (let i = 4; i < b.length - 4; i++) c = crcs[(c ^ b[i]) & 255] ^ c >>> 8; v.setUint32(b.length - 4, ~c >>> 0); return b; }
+  async function stamp(blob, text) {
+    const phys = new Uint8Array(9), v = new DataView(phys.buffer); v.setUint32(0, 11811); v.setUint32(4, 11811); phys[8] = 1; // dots per metre
+    const note = new TextEncoder().encode('Description\0\0\0\0\0' + text); return new Blob([blob.slice(0, 33), chunk('pHYs', phys), chunk('iTXt', note), blob.slice(33)], { type: 'image/png' });
+  }
+  async function save(size) {
+    if (busy) return; busy = true; $('small').disabled = $('large').disabled = true; $('status').textContent = 'Printing'; const p = Covers.plan(now);
+    try {
+      let c = view; if (size !== PREVIEW) { c = document.createElement('canvas'); c.width = c.height = size; await render(now, size, c.getContext('2d'), TILE, progress); }
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); if (!blob) throw new Error('This browser cannot hold a picture that large');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(await stamp(blob, `covers ${Covers.VERSION} | seed: ${p.seed} | style: ${p.style} | palette: ${p.palette}`));
+      a.download = `${p.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}-${p.style}-${p.palette.toLowerCase()}-v${Covers.VERSION}-${size}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); $('status').textContent = 'Saved';
+      if (c !== view) c.width = c.height = 0;
+    } catch (e) { $('status').textContent = e.message; alert(e.message); }
+    busy = false; progress(1); $('small').disabled = $('large').disabled = showing();
+  }
+
+  // ---- the address holds the recipe
+  function note() { const q = [encodeURIComponent(now.seed)]; if (now.style !== 'seed') q.push('style=' + now.style); if (now.palette !== 'seed') q.push('color=' + now.palette); try { history.replaceState(null, '', '#' + q.join('&')); } catch {} }
+  function read() { const [s, ...rest] = location.hash.slice(1).split('&'), q = Object.fromEntries(rest.map(v => v.split('='))); $('style').value = Covers.STYLES.includes(q.style) ? q.style : 'seed'; palette = Covers.PALETTES[q.color] ? q.color : 'seed'; document.querySelector(`#colours input[value="${palette}"]`).checked = true; try { return decodeURIComponent(s); } catch { return ''; } }
+
+  for (const [name, c] of [['seed', null], ...Object.entries(Covers.PALETTES)]) {
+    const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'); l.title = c ? name : 'Any palette'; r.type = 'radio'; r.name = 'colour'; r.value = name; r.setAttribute('aria-label', l.title);
+    if (c) s.style.background = `linear-gradient(90deg, ${c.slice(1).map((v, i) => `${v} ${i * 20}% ${i * 20 + 20}%`).join(',')})`; else s.textContent = '?'; l.append(r, s); $('colours').append(l); r.onchange = () => { palette = name; again(); };
+  }
+  $('seed').oninput = () => { $('go').hidden = !showing() && $('seed').value.trim() === now.seed; };
+  $('controls').onsubmit = e => { e.preventDefault(); draw($('seed').value); };
+  $('random').onclick = fresh; $('grid').onclick = () => showing() ? draw(now.seed, true) : deal(); $('back').onclick = () => { if (trail.length && !busy) draw(trail.pop(), true); };
+  $('style').onchange = again; $('small').onclick = () => save(PREVIEW); $('large').onclick = () => save(LARGE);
+  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === 'ArrowRight') { e.preventDefault(); fresh(); } if (e.key === 'ArrowLeft') { e.preventDefault(); $('back').click(); } if (e.key === 'g') $('grid').click(); });
+  addEventListener('hashchange', () => draw(read()));
+  draw(read());
+})();
+</script>
+</body>
+</html>
