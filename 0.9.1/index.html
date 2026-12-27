@@ -1,0 +1,1162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quadrat</title>
+<style>
+  :root { --ink: #1d1b19; --paper: #efece4; --mark: #b4502a; --deep: #8a3a1c; --tint: #f3c6a8; --h: 28px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: #d9d5cb; color: var(--ink); font: 12px/1 ui-monospace, Menlo, Consolas, monospace; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
+  #stage { flex: 1; min-height: 180px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
+  canvas { display: block; background: #fff; }
+  #view { width: min(100cqw, 100cqh, 900px); height: auto; aspect-ratio: 1; }
+  #sheet { width: 100%; height: 100%; overflow: auto; display: grid; gap: var(--gap); justify-content: center; align-content: safe center; grid-template-columns: repeat(var(--cols), var(--cell)); --gap: 6px; }
+  #sheet p { grid-column: 1 / -1; text-align: center; }
+  .card { position: relative; width: var(--cell); height: var(--cell); }
+  .card > button { border: 0; padding: 0; background: none; }
+  .card .pic { width: 100%; height: 100%; } .card canvas { width: 100%; height: 100%; }
+  .card .pic:hover { outline: 2px solid #dd8a5e; }
+  .card.won .pic { outline: 3px solid var(--mark); }
+  #sheet.tray .card:not(.won) canvas { opacity: .25; }
+  .card .kin { left: 0; right: auto !important; }
+  .card .open { position: absolute; right: 0; top: 0; width: 22px; height: 22px; background: var(--paper); opacity: 0; }
+  .card .fav { width: 26px; height: 26px; } .card.won .fav { opacity: 1; background: var(--mark); color: #fff; } .card.won .fav path { fill: currentColor; }
+  .card:hover .open, .card .open:focus-visible { opacity: 1; } .card .open:hover { background: var(--mark); color: #fff; }
+  @media (hover: none) { .card .open { opacity: .85; } }
+  [hidden] { display: none !important; }
+  #panel { position: relative; width: 100%; max-width: 620px; display: grid; gap: 6px; }
+  .row { display: grid; gap: 6px; align-items: center; }
+  #controls { grid-template-columns: var(--h) 1fr auto var(--h) auto; }
+  #scene { display: flex; flex-wrap: wrap; } #style-box { flex: 1 1 90px; } #winners { min-width: 52px; }
+  #colours { grid-template-columns: repeat(10, 1fr); }
+  svg { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; pointer-events: none; }
+  input, button, select { font: inherit; color: inherit; margin: 0; border-radius: 0; }
+  button, .box { height: var(--h); border: 1.5px solid var(--ink); background: var(--paper); display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; min-width: 0; cursor: pointer; }
+  #back, #grid { padding: 0; }
+  #star { height: 100%; border: 0; background: none; padding: 0 8px; } #star:hover { color: var(--mark); background: var(--tint); } #star[aria-pressed=true] { color: var(--mark); } #star[aria-pressed=true] path, #winners path { fill: currentColor; }
+  button:hover, .box:hover { background: var(--tint); border-color: var(--mark); color: var(--deep); }
+  button:active, button[aria-pressed=true] { background: var(--mark); border-color: var(--mark); color: #fff; }
+  button:disabled { opacity: .35; cursor: default; background: var(--paper); border-color: var(--ink); color: inherit; }
+  .box { padding: 0 7px; position: relative; } .box select { appearance: none; -webkit-appearance: none; border: 0; background: none; flex: 1; min-width: 0; height: 100%; padding: 0 16px 0 0; cursor: pointer; outline: 0; }
+  .box.pick::after { content: ''; position: absolute; right: 9px; top: 50%; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+  #name, #name:hover { background: #fff; padding: 0; cursor: text; color: inherit; }
+  #seed { flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 8px; outline: 0; }
+  #go { height: 100%; border: 0; background: none; color: var(--mark); padding: 0 7px; }
+  #colours input { position: absolute; opacity: 0; width: 1px; height: 1px; } #colours label { position: relative; height: 22px; display: grid; align-items: center; cursor: pointer; }
+  #colours span { display: grid; place-items: center; height: 16px; border: 1.5px solid var(--ink); background: var(--paper); font-size: 10px; } #colours label:hover span { outline: 2px solid #dd8a5e; outline-offset: 1px; }
+  #colours input:checked + span, :focus-visible, .box:focus-within, #colours input:focus-visible + span { outline: 2px solid var(--mark); outline-offset: 1px; }
+  #bar { position: absolute; top: -6px; left: 0; height: 2px; width: 0; background: var(--mark); }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (pointer: coarse) { :root { --h: 38px; } input, select { font-size: 16px; } }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view" width="1200" height="1200" role="img" aria-label="Generated cover"></canvas><div id="sheet" hidden></div></div>
+<div id="panel">
+  <i id="bar" aria-hidden="true"></i>
+  <form id="controls" class="row">
+    <button type="button" id="back" title="Back (left arrow)" aria-label="Back" disabled><svg viewBox="0 0 16 16"><path d="M13 8H3M7 4 3 8l4 4"/></svg></button>
+    <div id="name" class="box"><input id="seed" autocomplete="off" spellcheck="false" maxlength="200" aria-label="Seed"><button id="go" title="Draw this seed" aria-label="Draw this seed" hidden><svg viewBox="0 0 16 16"><path d="M13 3v6H4M7 6 4 9l3 3"/></svg></button><button type="button" id="star" title="Star this one (S)" aria-label="Star this one" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg></button></div>
+    <button type="button" id="random" title="New seed (right arrow)">New</button>
+    <button type="button" id="grid" title="Grid (G)" aria-label="Grid" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z"/></svg></button>
+    <button type="button" id="winners" title="Winners (W)" aria-label="Winners" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg><span id="tally">0</span></button>
+  </form>
+  <div id="scene" class="row">
+    <label class="box pick" id="style-box" title="Style"><select id="style" aria-label="Style"><option value="seed">Any style</option><option value="plate">Plate</option><option value="chart">Chart</option><option value="specimen">Specimen</option><option value="vista">Vista</option><option value="spiro">Spiro</option><option value="freakout">Freakout</option></select></label>
+    <label class="box pick" id="count-box" title="Thumbnails per grid" hidden><select id="count" aria-label="Thumbnails per grid"><option>12</option><option selected>48</option><option>120</option></select></label>
+    <button type="button" id="copy" title="Copy the list. Paste a list here to bring it back." hidden>Copy</button>
+    <button type="button" id="mutate" title="A grid of near relatives (M)">Mutate</button>
+    <label class="box pick" title="Raster finish. Not used in an SVG."><select id="finish" aria-label="Raster finish"><option value="print">Print</option><option value="flat">Flat</option><option value="copier">Copier</option><option value="coarse">Coarse</option><option value="edges">Edges</option></select></label>
+    <label class="box pick" title="PNG size in pixels, or SVG with layers"><select id="size" aria-label="Export size"><option>1200</option><option selected>3000</option><option value="6000">6000 !</option><option value="svg">SVG</option></select></label>
+    <button type="button" id="save" title="Download"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><span id="save-text"></span></button>
+  </div>
+  <div id="colours" class="row" role="radiogroup" aria-label="Palette"></div>
+  <span id="status" role="status"></span>
+</div>
+
+<!-- ENGINE: knows nothing about the page. Workers run this same block. -->
+<script id="engine">
+const Quadrat = (() => {
+  // Every picture lives in a unit square, so any size is the same drawing.
+  const VERSION = '0.9.1', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
+
+  // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
+  // A seed ending in `alt 12` is a relative of the seed before it, and `alt 12 alt 7` a relative of that.
+  // Relatives make the same choices in the same order. Measurements drift; now and then a choice is
+  // made again. The last digit of the number sets how far: 0 to 3 close, 4 to 7 looser, 8 and 9 wild.
+  const family = seed => { let s = seed.trim().toLowerCase(), m; const alts = []; while ((m = s.match(/^(.+) alt (\d{1,6})$/))) { alts.unshift(+m[2]); s = m[1]; } return { root: s, alts }; };
+  function dice(text) { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.codePointAt(0), 16777619); const f = () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; for (let i = 0; i < 4; i++) f(); return f; }
+  function stream(seed, part) {
+    const { root, alts } = family(seed), base = dice(root + '/' + part); let trail = root;
+    const drift = alts.map(n => { trail += ' alt ' + n; const d = n % 10; return { f: dice(trail + '/' + part), far: d < 4 ? .035 : d < 8 ? .09 : .16, turn: d < 4 ? .004 : d < 8 ? .02 : .07 }; });
+    const draw = loose => { let v = base(); for (const { f, far, turn } of drift) { const a = f(), b = f(), c = f(); if (a < turn) v = b; else if (loose) { v += (b + c - 1) * far; v = v < 0 ? -v : v >= 1 ? 1.999999 - v : v; } } return v; };
+    const f = () => draw(true), pickf = () => draw(false);
+    const r = { f, range: (a, b) => a + (b - a) * f(), int: (a, b) => a + floor(pickf() * (b - a + 1)), pick: a => a[floor(pickf() * a.length)], chance: p => pickf() < p, sign: () => pickf() < .5 ? -1 : 1 };
+    r.shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = floor(pickf() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    return r;
+  }
+
+  // ---- inks: paper, key (the dark one), then four colours from dark to light.
+  // They print in reverse, light first and key last, so keep that order in new palettes.
+  const PALETTES = {
+    // the dry ones: paper stock, one good ink, and a color somebody chose in a meeting
+    Manual: ['#dedccf', '#1b1c1c', '#7a2e24', '#5f6a6b', '#9b9a8a', '#c4c1ae'],
+    Survey: ['#e4dfcd', '#20262b', '#2f5468', '#a5432f', '#8d9a94', '#cfc6a6'],
+    Testbed: ['#d3d6d0', '#15191a', '#45564f', '#b4482c', '#8b968d', '#bcc2b4'],
+    Monograph: ['#e9e5d8', '#121212', '#c2371f', '#6c6c66', '#a3a198', '#d0cdbf'],
+    Bulletin: ['#e2d9c3', '#23201c', '#32496b', '#8a7446', '#a89f88', '#cdbf9c'],
+    Reactor: ['#d8dccb', '#161d18', '#2e6350', '#d0552b', '#93a08c', '#c3c9a5'],
+    Offprint: ['#ece8e0', '#1d2433', '#3b5fa0', '#7d8490', '#a9aeb4', '#d1d0cb'],
+    // the loud ones, now the exception
+    Sunstroke: ['#f4e6cb', '#2b1420', '#8c2a48', '#e4472b', '#f08a24', '#f6c445'],
+    Avocado: ['#f1e6c8', '#2a2417', '#b5451f', '#6f7a2b', '#d98324', '#e9c46a'],
+    Lido: ['#f6ecd4', '#142a44', '#1c8f98', '#f2634a', '#8fd0c4', '#f9c74f'],
+    Acid: ['#f8f0da', '#2b0a3d', '#ec2f78', '#10a898', '#ff8a00', '#ffd400'],
+    Grape: ['#f5e5d2', '#24103a', '#6b2fa0', '#e0408a', '#f79a5b', '#f5d06f'],
+    Airmail: ['#f3eee0', '#10203c', '#2f6fb5', '#d8332c', '#f1b52e', '#9cc5d8'],
+    Uranium: ['#ebebd0', '#0f1f1a', '#2f8550', '#f0562a', '#c3d82c', '#f3d86a'],
+    Basement: ['#eadcc0', '#1c1411', '#64392a', '#c65a1e', '#7f9288', '#e5a43e'],
+    Cassette: ['#f0e9da', '#1b1c30', '#2a62a8', '#e4572e', '#22b5b0', '#ffc929'],
+    Rosewater: ['#f7e4d6', '#3a1024', '#b81f5c', '#47798a', '#f0787a', '#f7b56a'],
+    Rust: ['#efe3d2', '#1c0b0a', '#8f3222', '#3f8f88', '#cf7a54', '#e2bd92'],
+  };
+  const DRY = ['Manual', 'Survey', 'Testbed', 'Monograph', 'Bulletin', 'Reactor', 'Offprint'];
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+
+  // ---- the pen. Six plates (0 key, 1-4 colours, 5 spare) sit in the colour channels of two
+  // canvases. Drawing in one ink knocks the others out; `over` prints on top of them instead.
+  // Ink -1 is bare paper.
+  const plate = i => [i >= 0 && i < 3 ? ['#f00', '#0f0', '#00f'][i] : '#000', i >= 3 ? ['#f00', '#0f0', '#00f'][i - 3] : '#000'];
+  function pen(A, B, view) {
+    const both = (i, over, go) => plate(i).forEach((c, n) => { const x = n ? B : A; x.globalCompositeOperation = over ? 'lighter' : 'source-over'; x.fillStyle = x.strokeStyle = c; go(x); });
+    const p = {
+      fill: (path, i, over, rule = 'nonzero') => both(i, over, x => x.fill(path, rule)),
+      stroke: (path, i, w, over, cap = 'butt') => both(i, over, x => { x.lineWidth = w; x.lineCap = cap; x.lineJoin = 'round'; x.stroke(path); }),
+      flood: i => both(i, false, x => x.fillRect(-12, -12, 25, 25)),
+      clip: (path, go, rule = 'nonzero') => { for (const x of [A, B]) { x.save(); x.clip(path, rule); } go(); for (const x of [A, B]) x.restore(); },
+      move: (m, go) => { for (const x of [A, B]) { x.save(); x.transform(...m); } go(); for (const x of [A, B]) x.restore(); },
+      // The same drawing on a sheet of its own, then laid down with its ground made clear. `ink` prints
+      // the whole layer in one color; 'solid' keeps the ground.
+      layer(m, ground, ink, clip, go, through) { // through: only where the drawing so far is not its own ground
+        const { W, H } = view, M = new DOMMatrix(m), sub = [A, B].map(x => { const s = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }); s.fillStyle = '#000'; s.fillRect(0, 0, W, H); s.setTransform(x.getTransform().multiply(M)); return s; }); go(pen(...sub, view));
+        if (ink !== 'solid') { const D = sub.map(s => s.getImageData(0, 0, W, H)), [a, b] = D.map(d => d.data), g = ground < 0 ? -1 : ground % 3, gd = ground < 3 ? a : b, one = ink === undefined ? null : [0, 1].map(n => [0, 1, 2].map(c => ink === n * 3 + c ? 255 : 0));
+          for (let k = 0; k < a.length; k += 4) { const v = g < 0 ? min(255, a[k] + a[k + 1] + a[k + 2] + b[k] + b[k + 1] + b[k + 2]) : 255 - gd[k + g]; if (one) for (let c = 0; c < 3; c++) { a[k + c] = one[0][c]; b[k + c] = one[1][c]; } else if (v && v < 255 && g < 0) { const z = 255 / v; for (let c = 0; c < 3; c++) { a[k + c] *= z; b[k + c] *= z; } } a[k + 3] = b[k + 3] = v; } sub.forEach((s, i) => s.putImageData(D[i], 0, 0)); }
+        if (through) { const [a, b] = [A, B].map(x => x.getImageData(0, 0, W, H).data), g = through.ground, D = sub.map(s => s.getImageData(0, 0, W, H)), gd = g < 3 ? a : b; for (let k = 0; k < a.length; k += 4) D[0].data[k + 3] = D[1].data[k + 3] = g < 0 ? min(255, a[k] + a[k + 1] + a[k + 2] + b[k] + b[k + 1] + b[k + 2]) : 255 - gd[k + g % 3]; sub.forEach((s, i) => s.putImageData(D[i], 0, 0)); }
+        [A, B].forEach((x, i) => { x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.drawImage(sub[i].canvas, 0, 0); x.restore(); });
+      },
+      // One square, drawn once and laid down many times. Each place is a matrix from the unit square.
+      tile(cell, places, go) {
+        const t = A.getTransform(), n = max(2, Math.ceil(cell * hypot(t.a, t.b))), sub = [0, 1].map(() => { const x = new OffscreenCanvas(n, n).getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, n, n); x.setTransform(n, 0, 0, n, 0, 0); return x; }), o = .6 / n; go(pen(...sub, { W: n, H: n, x0: 0, y0: 0, S: n }));
+        [A, B].forEach((x, i) => { x.globalCompositeOperation = 'source-over'; for (const m of places) { x.save(); x.transform(...m); x.drawImage(sub[i].canvas, -o, -o, 1 + 2 * o, 1 + 2 * o); x.restore(); } });
+      },
+      // A picture made of bands: f(x, y) gives a height, inks says which ink each whole step gets.
+      field(f, inks) {
+        const { W, H, x0, y0, S } = view, a = new ImageData(W, H), b = new ImageData(W, H), n = inks.length, t = A.getTransform().inverse(); let up = new Float32Array(W + 1), row = new Float32Array(W + 1);
+        const line = (y, out) => { for (let x = 0; x <= W; x++) out[x] = f(t.a * (x + .5) + t.c * (y + .5) + t.e, t.b * (x + .5) + t.d * (y + .5) + t.f); };
+        const put = (o, i, k) => { if (i >= 0 && k > 0) (i < 3 ? a : b).data[o + i % 3] += k * 255; };
+        line(0, up);
+        for (let y = 0; y < H; y++) {
+          line(y + 1, row);
+          for (let x = 0; x < W; x++) {
+            const v = up[x], turn = u => abs(u - n * round(u / n)), g = max(turn(up[x + 1] - v), turn(row[x] - v), 1e-6), e = round(v), o = (y * W + x) * 4, at = k => inks[((k % n) + n) % n];
+            a.data[o + 3] = b.data[o + 3] = 255;
+            if (g > 1.2) { for (let k = 0; k < n; k++) put(o, inks[k], 1 / n); continue; } // too fine to resolve: the average
+            const t = clamp((v - e) / g + .5); put(o, at(e), t); put(o, at(e - 1), 1 - t);
+          }
+          [up, row] = [row, up];
+        }
+        for (const [x, img] of [[A, a], [B, b]]) { const c = new OffscreenCanvas(W, H); c.getContext('2d').putImageData(img, 0, 0); x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.drawImage(c, 0, 0); x.restore(); }
+      },
+    };
+    return p;
+  }
+
+  // ---- shapes
+  let Path = Path2D; // swapped for a Tracer while an SVG is made
+  const poly = pts => { const p = new Path(); pts.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); p.closePath(); return p; };
+  const open = pts => { const p = new Path(); pts.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); return p; };
+  const rect = (x, y, w, h) => { const p = new Path(); p.rect(x, y, w, h); return p; };
+  const disc = (x, y, r, ry = r, a = 0) => { const p = new Path(); p.ellipse(x, y, r, ry, a, 0, TAU); return p; };
+  const join = (...ps) => { const p = new Path(); ps.forEach(q => p.addPath(q)); return p; };
+  const ALL = () => rect(-.1, -.1, 1.2, 1.2);
+  const spline = (pts, p = new Path(), start = true) => { if (start) p.moveTo(...pts[0]); for (let i = 0; i < pts.length - 1; i++) { const a = pts[max(0, i - 1)], b = pts[i], c = pts[i + 1], d = pts[min(pts.length - 1, i + 2)]; p.bezierCurveTo(b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6, c[0] - (d[0] - b[0]) / 6, c[1] - (d[1] - b[1]) / 6, c[0], c[1]); } return p; };
+
+  // Tone the way a printer makes it: dots, or lines that swell. box is x, y, w, h.
+  function screen([bx, by, bw, bh], tone, { pitch = .008, angle = PI / 4, kind = 'dot' } = {}) {
+    const p = new Path(), cx = bx + bw / 2, cy = by + bh / 2, R = hypot(bw, bh) / 2 + pitch, ca = cos(angle), sa = sin(angle), n = Math.ceil(R / pitch), inside = (x, y) => x > bx - pitch && x < bx + bw + pitch && y > by - pitch && y < by + bh + pitch;
+    for (let j = -n; j <= n; j++) {
+      const v = j * pitch;
+      if (kind === 'dot') for (let i = -n; i <= n; i++) { const u = i * pitch, x = cx + u * ca - v * sa, y = cy + u * sa + v * ca; if (!inside(x, y)) continue; const t = clamp(tone(x, y)); if (!(t >= .015)) continue; const r = pitch * (t < .785 ? sqrt(t / PI) : mix(.5, .74, (t - .785) / .215)); p.moveTo(x + r, y); p.arc(x, y, r, 0, TAU); }
+      else {
+        const step = pitch * 1.5, m = Math.ceil(R / step); let run = [];
+        const flush = () => { if (run.length > 1) { run.forEach(([x, y, w], i) => { const X = x - w * -sa, Y = y - w * ca; i ? p.lineTo(X, Y) : p.moveTo(X, Y); }); run.reverse().forEach(([x, y, w]) => p.lineTo(x + w * -sa, y + w * ca)); p.closePath(); } run = []; };
+        for (let i = -m; i <= m; i++) { const u = i * step, x = cx + u * ca - v * sa, y = cy + u * sa + v * ca, t = inside(x, y) ? clamp(tone(x, y)) : 0; if (t > .01) run.push([x, y, t * pitch / 2]); else flush(); }
+        flush();
+      }
+    }
+    return p;
+  }
+
+  // ---- liquid fields, shared by Freakout and by other styles that borrow a sky
+  function wobble(r, amp, freq, layers = 3) {
+    const w = []; for (let i = 0; i < layers; i++) w.push([r.range(-1, 1) * freq * (1 + i * .7), r.range(-1, 1) * freq * (1 + i * .7), r.range(0, TAU), amp / (1 + i * .8)]);
+    return (x, y) => { let v = 0; for (const [a, b, c, k] of w) v += sin(a * x + b * y + c) * k; return v; };
+  }
+  function liquid(r, T, kind, c, cycle) { // cycle: how many bands before the inks repeat, so a swirl can close on itself
+    const amp = mix(.03, .13, T.energy), fq = mix(5, 11, T.density), wx = wobble(r, amp, fq), wy = wobble(r, amp, fq), bands = mix(7, 20, T.density), ph = r.range(0, 8);
+    if (kind === 'rings') { const sq = r.range(.75, 1.3); return (x, y) => { const u = x + wx(x, y) - c[0], v = y + wy(x, y) - c[1]; return hypot(u, v * sq) * bands * 1.5 + ph; }; }
+    if (kind === 'swirl') { const arms = max(1, round(r.range(12, 26) / cycle)) * r.sign(), tw = r.range(3, 9), n = cycle; return (x, y) => { const u = x - c[0] + wx(x, y) * .35, v = y - c[1] + wy(x, y) * .35, d = hypot(u, v) + 1e-4; return (atan2(v, u) / TAU * arms + pow(d, .6) * tw * .5) * n; }; }
+    if (kind === 'melt') { const dr = wobble(r, 1, 26, 4), a = r.range(.05, .16); return (x, y) => { const drip = pow(abs(dr(x, 0)), 1.5) * a * smooth(clamp(y * 1.4)); return (y - drip + wy(x, y * .3) * .8) * bands * 1.2 + ph; }; }
+    if (kind === 'kaleido') { const k = r.pick([3, 4, 5, 6, 8]), w = PI / k, f = r.range(9, 18), g = r.range(5, 12), e = r.range(1.5, 3.4), q = r.range(0, TAU); return (x, y) => { const u = x - c[0], v = y - c[1], d = hypot(u, v); let a = ((atan2(v, u) + PI / 2) % (2 * w) + 2 * w) % (2 * w); a = abs(a - w); const X = d * cos(a), Y = d * sin(a); return (sin(X * f + q) + cos(Y * g * 2 - q) + sin((X + Y) * g)) * e * .6 + d * bands * .9 + ph; }; }
+    /* pool */ const z = [...Array(r.int(3, 5))].map(() => [r.range(.05, .95), r.range(.05, .95), r.range(.6, 1.4) * r.sign()]); return (x, y) => { const u = x + wx(x, y) * .7, v = y + wy(x, y) * .7; let s = 0; for (const [a, b, m] of z) s += m * Math.log(hypot(u - a, v - b) + .06); return s * bands * .33 + ph; };
+  }
+  const there = a => [...a, ...a.slice(1, -1).reverse()]; // up the scale and back, so bands never jump
+
+  // ---- curves for Spiro
+  const trace = (n, f) => { const p = new Path(); for (let i = 0; i <= n; i++) { const [x, y] = f(i / n); i ? p.lineTo(x, y) : p.moveTo(x, y); } return p; };
+  function lens(r, T, c) { // bend the plane so nothing looks like it came out of the toy
+    const kind = r.pick(['none', 'twist', 'twist', 'twist', 'bulge', 'bulge', 'tilt', 'wave']), k = r.range(.4, 1) * r.sign(), a = r.range(0, TAU), ca = cos(a), sa = sin(a), q = r.range(6, 12);
+    return (x, y) => { let u = x, v = y; const d = hypot(u, v);
+      if (kind === 'twist') { const t = k * 2.2 * d, X = u * cos(t) - v * sin(t); v = u * sin(t) + v * cos(t); u = X; }
+      if (kind === 'bulge') { const s = 1 + abs(k) * .9 * Math.exp(-((u - ca * .2) ** 2 + (v - sa * .2) ** 2) * 14); u *= s; v *= s; }
+      if (kind === 'tilt') { const m = 1 / (1 + (u * ca + v * sa) * .9 * k); u *= m; v *= m; }
+      if (kind === 'wave') { u += sin(y * q + a) * .035 * T.energy * 2; v += sin(x * q - a) * .035 * T.energy * 2; }
+      return [c[0] + u, c[1] + v]; };
+  }
+  function figure(r, T, c, R, kind, wt = .0016) { // returns groups of curves, to be inked one group each
+    const L = lens(r, T, c), groups = [], g = r.int(2, 3), many = T.density;
+    kind ||= r.pick([...Array(12).fill('envelope'), ...Array(5).fill('rosette'), 'trochoid', 'trochoid', 'harmonograph']);
+    if (kind === 'trochoid') for (let k = 0; k < g; k++) {
+      const q = r.int(17, 41), pr = r.int(5, q - 5), t0 = r.range(0, TAU), out = r.chance(.35), a = R * r.range(.45, .62), b = R * r.range(.28, .42), s = out ? 1 : -1;
+      const gcd = (m, n) => n ? gcd(n, m % n) : m, z = gcd(q, pr), turns = pr / z;
+      groups.push([trace(9000, t => { const u = t * TAU * turns; return L(a * cos(u + t0) + b * cos(s * q / pr * u + t0), a * sin(u + t0) + b * sin(s * q / pr * u + t0)); })]);
+    }
+    else if (kind === 'rosette') { // banknote work: many sines sharing a pair of envelopes
+      const rings = r.int(2, 4); let edge = R * r.range(.1, .34);
+      for (let k = 0; k < rings; k++) {
+        const to = k === rings - 1 ? R : mix(edge, R, r.range(.35, .62)), mid = (edge + to) / 2, half = (to - edge) / 2 * r.range(1, 1.25), n = r.int(5, 16) * (k + 1), long = hypot(1, n * half / mid * .64), lines = max(5, round(min(mix(14, 40, many), .4 * 2 * half / (wt * long)))), // never so many that the ring fills in
+          m = r.pick([2, 3, 4, 5, 6]) * r.int(1, 2), am = r.range(.15, .5), set = [];
+        for (let i = 0; i < lines; i++) { const ph = i / lines * TAU; set.push(trace(2200, t => { const a = t * TAU, w = 1 - am + am * cos(m * a), z = sin(n * a + ph), d = k ? mid + half * w * z : edge + (mid + half * w - edge) * (z + 1) / 2; return L(d * cos(a), d * sin(a)); })); }
+        groups.push(set); edge = to * r.range(.88, 1);
+      }
+    }
+    else if (kind === 'envelope') { // one closed curve sliding into another
+      for (let k = 0; k < g; k++) {
+        const n = r.int(2, 7), m = n + r.pick([1, 2, 3, 5]), lines = round(mix(46, 120, many) * sqrt(R / .5)), a1 = r.range(.14, .42), tw = r.range(.4, 1.7) * r.sign(), heart = r.range(.05, .28), fold = r.chance(.5) ? r.range(.1, .4) : 0, pleats = r.int(1, 3), t0 = r.range(0, TAU), set = [];
+        for (let i = 0; i < lines; i++) { const s = i / (lines - 1), sc = R * mix(heart, 1, pow(s, .9)), t1 = t0 + tw * s * 1.6 + fold * sin(s * PI * 2 * pleats); set.push(trace(900, t => { const a = t * TAU, g1 = a1 * smooth(min(1, s * 2.2)), d = sc * (1 + g1 * mix(cos(n * a), cos(m * a), s)) / (1 + a1); return L(d * cos(a + t1), d * sin(a + t1)); })); }
+        groups.push(set);
+      }
+    }
+    else for (let k = 0; k < g; k++) { // harmonograph
+      const fr = r.pick([[2, 3], [3, 4], [1, 2], [3, 5], [4, 5]]), de = r.range(.012, .03), e1 = r.range(-.02, .02), p1 = r.range(0, TAU), p2 = r.range(0, TAU), turns = round(mix(24, 60, many));
+      groups.push([trace(12000, t => { const u = t * TAU * turns, d = Math.exp(-u * de * .4) * R * .55; return L(d * (sin(fr[0] * u * .5 + p1) + sin((fr[1] + e1) * u * .5)), d * (sin(fr[1] * u * .5 + p2) + cos((fr[0] - e1) * u * .5))); })]);
+    }
+    return { groups, fine: kind === 'trochoid' ? 1.5 : kind === 'harmonograph' ? .85 : 1 };
+  }
+
+  // Steps carry the name of the layer they belong to, for anyone taking the picture apart later.
+  function stack(name) { const s = { steps: [], add: f => { f.part = name; s.steps.push(f); }, part: n => { name = n; } }; return s; }
+
+  // ---- STYLES. Each returns a list of steps for the pen.
+  const styles = {};
+
+  styles.spiro = (r, T) => {
+    // Contrast is a rule here, not luck: grounds come from one half of the palette, lines from the other.
+    const { steps, add, part } = stack('Ground'), dark = r.chance(.62), deep = r.pick([[0, 1], [0, 1], [1, 0]]), pale = r.pick([[-1, 4], [4, -1], [-1, 3], [3, -1]]), [ground, second] = dark ? deep : pale;
+    const plain = r.chance(.45), inks = plain ? (dark ? [-1] : [0]) : dark ? [-1, ...r.shuffle([3, 4]), 2] : [0, ...r.shuffle([1, 2])];
+    add(p => p.flood(ground));
+    const c = r.chance(.45) ? [.5, .5] : [r.range(.2, .8), r.range(.2, .8)], R = c[0] === .5 ? r.range(.4, .52) : r.range(.6, .95), W = mix(.0017, .0009, T.density);
+    const kind = r.pick([...Array(7).fill('lines'), ...Array(5).fill('shell'), 'moire', 'whirl']);
+    part(kind === 'moire' ? 'Rulings' : 'Whirl');
+    if (kind === 'moire') { // two rulings interfering. The picture is in neither of them.
+      const n = round(mix(26, 60, T.density)), two = r.chance(.5), off = r.range(.03, .12), a = r.range(0, TAU), rings = (x, y, s) => { const p = new Path(); for (let i = 0; i < n * 2.4; i++) { const d = (i + .5) / n * .62 * s; p.moveTo(x + d, y); p.arc(x, y, d, 0, TAU); } return p; }, rays = (x, y) => { const p = new Path(), m = n * 3; for (let i = 0; i < m; i++) { const t = i / m * TAU, h = PI / m / 2; p.moveTo(x, y); p.lineTo(x + 2 * cos(t - h), y + 2 * sin(t - h)); p.lineTo(x + 2 * cos(t + h), y + 2 * sin(t + h)); p.closePath(); } return p; };
+      const w = .62 / n * .5, A = rings(...c, 1), B = two ? rings(c[0] + off * cos(a), c[1] + off * sin(a), r.range(1.02, 1.1)) : rays(c[0] + off * cos(a), c[1] + off * sin(a)), hole = disc(c[0] + off * 1.5 * cos(a + 2), c[1] + off * 1.5 * sin(a + 2), r.range(.16, .28));
+      add(p => { p.stroke(A, inks[0], w, !dark); two ? p.stroke(B, (inks[1] ?? inks[0]), w, !dark) : p.fill(B, inks[1] ?? inks[0], !dark); });
+      part('Window'); add(p => p.clip(hole, () => { p.flood(inks[1] ?? second); p.stroke(A, ground, w); two ? p.stroke(B, inks[2] ?? inks[0], w * .8) : p.fill(B, inks[2] ?? inks[0]); }));
+      return steps;
+    }
+    if (kind === 'whirl') { // nested shapes, each turned a little inside the last
+      const n = r.pick([3, 4, 5, 6, 8]), cnt = round(mix(18, 46, T.density)), tw = r.range(.05, .16) * r.sign(), sh = mix(.9, .955, T.density), cyc = there([ground, ...inks.slice(0, r.int(1, 3))]), dx = r.range(-.006, .006), dy = r.range(-.006, .006), soft = r.chance(.4), a0 = r.range(0, TAU), L = lens(r, T, c);
+      for (let i = 0; i < cnt; i++) { const d = R * 1.5 * pow(sh, i), t = a0 + tw * i, m = 120; const q = trace(n * m, u => { const s = u * n, k = floor(s) % n, v = s - floor(s), A1 = t + k / n * TAU, A2 = A1 + TAU / n; let x = mix(cos(A1), cos(A2), v), y = mix(sin(A1), sin(A2), v); if (soft) { const h = hypot(x, y); const b = .5; x = mix(x, x / h, b); y = mix(y, y / h, b); } return L(x * d + dx * i, y * d + dy * i); }); add(p => p.fill(q, cyc[(i + 1) % cyc.length])); }
+      return steps;
+    }
+    if (kind === 'shell') { // the same envelope, with pores where the lines were
+      const q = shell(r, T, c, R * .74), line = inks[0], soft = inks[1] ?? (dark ? 3 : 2), spark = dark ? r.pick([1, 2, 3]) : r.pick([1, 2]); part('Halo'); add(p => p.stroke(q.halo, soft, W)); part('Spines'); add(p => { p.fill(q.S, line); p.stroke(q.fine, line, W); }); part('Shell'); add(p => p.fill(q.body, line)); part('Pores'); add(p => { p.fill(q.holes, ground); p.fill(q.hot, spark); p.stroke(q.body, line, W * 3.5); }); part('Eye'); add(p => { p.fill(q.eye, ground); p.stroke(q.eye, line, W * 3); }); return steps;
+    }
+    const pool = r.chance(.35), base = second;
+    if (pool) { part('Disc'); const d = disc(...c, R * r.range(.55, .8)); add(p => p.fill(d, base)); }
+    const { groups, fine } = figure(r, T, c, R, null, W);
+    const laid = groups.map((g, k) => [g, k]); if (!dark) laid.sort((a, b) => inks[b[1] % inks.length] - inks[a[1] % inks.length]); // darkest on top
+    laid.forEach(([g, k]) => { part('Curves ' + (k + 1)); const i = inks[k % inks.length]; const path = join(...g); add(p => p.stroke(path, i, W * fine * (k ? 1 : 1.15), !dark && i >= 0)); });
+    if (r.chance(.35)) { part('Eye'); const d = disc(...c, R * r.range(.05, .12)), i = r.pick(inks); add(p => p.fill(d, i)); }
+    return steps;
+  };
+
+  styles.freakout = (r, T) => {
+    const { steps, add, part } = stack('Pattern'), kind = r.pick([...Array(8).fill('field'), 'check', 'ribbon']), order = r.shuffle([1, 2, 3, 4]);
+    const scale = r.chance(.5) ? r.pick([[0, -1], [0, 4], [1, -1], [0, 2]]) : r.pick([[0, 1, 2, 3, 4, -1], [0, 2, 3, 4], [1, 2, 4, -1], [0, 1, 3, -1], [0, ...order.slice(0, 2), -1]]), c = [r.pick([.5, .5, r.range(.25, .75)]), r.pick([.5, r.range(.3, .7)])];
+    if (kind === 'field') {
+      const sort = r.pick(['rings', 'rings', 'swirl', 'melt', 'melt', 'kaleido', 'pool', 'pool', 'pool']), inks = there(scale), f = liquid(r, T, sort, sort === 'kaleido' ? [.5, .5] : c, inks.length); add(p => p.field(f, inks));
+      if (r.chance(.12) && sort !== 'melt') { part('Eye'); const d = r.range(.1, .22), at = sort === 'kaleido' ? [.5, .5] : c, a = scale[0], b = scale.at(-1), m = order[0]; add(p => { p.fill(disc(...at, d * 1.12), a); p.fill(disc(...at, d), b); p.fill(disc(...at, d * .62), m); p.fill(disc(...at, d * .3), a); }); }
+    }
+    if (kind === 'check') { // op-art board, pushed out of flat
+      const n = mix(7, 16, T.density), wx = wobble(r, mix(.02, .07, T.energy), 8), wy = wobble(r, mix(.02, .07, T.energy), 8), b = [r.range(.25, .75), r.range(.25, .75), r.range(.25, .4), r.range(.4, .72)], a = r.range(-.5, .5), ca = cos(a), sa = sin(a), i1 = r.pick([0, 0, 1]), i2 = r.pick([-1, 4, 3]);
+      const warp = (x, y) => { let u = x + wx(x, y) - b[0], v = y + wy(x, y) - b[1]; const d = hypot(u, v) / b[2]; if (d < 1) { const s = mix(1 - b[3], 1, d * d * (2 - d * d)); u *= s; v *= s; } return [(u * ca - v * sa) * n, (u * sa + v * ca) * n]; };
+      const cell = (x, y) => { const [u, v] = warp(x, y); return sin(u * PI) * sin(v * PI); }; const board = (x, y) => 1 + .49 * cell(x, y); // sign gives the board, with true edges
+      add(p => p.field(board, [i1, i2]));
+      part('Lens'); const sun = disc(b[0], b[1], b[2] * 1.0), i3 = r.pick(order.filter(i => i !== i1 && i !== i2)); add(p => p.clip(sun, () => p.field(board, [i1, i3])));
+    }
+    if (kind === 'ribbon') { // supergraphics: one course, many widths
+      const ground = r.pick([-1, 0, 4]); part('Ground'); add(p => p.flood(ground));
+      for (let k = 0, m = r.int(1, 3); k < m; k++) { part('Ribbon ' + (k + 1));
+        const n = r.int(4, 6), w = r.range(.36, .62) / sqrt(m), cyc = r.shuffle([0, 1, 2, 3, 4, -1]).filter(i => i !== ground), q = new Path(), g = w * .62; let x = r.range(.1, .9), y = -.4, dir = 1;
+        // straights and half or quarter turns, like a road plan
+        q.moveTo(x, y); y = r.range(.1, .45); q.lineTo(x, y); const side = x < .5 ? 1 : -1, form = r.pick(['u', 'elbow', 's']);
+        if (form === 'elbow') { q.arc(x + side * g, y, g, side > 0 ? PI : 0, PI / 2, side > 0); q.lineTo(x + side * 3, y + g); }
+        if (form === 'u') { q.arc(x + side * g, y, g, side > 0 ? PI : 0, side > 0 ? 0 : PI, side > 0); q.lineTo(x + side * 2 * g, -.4); }
+        if (form === 's') { q.arc(x + side * g, y, g, side > 0 ? PI : 0, PI / 2, side > 0); const e = x + side * (g + r.range(.02, .2)); q.lineTo(e, y + g); q.arc(e, y + 2 * g, g, -PI / 2, side > 0 ? 0 : PI, side < 0); q.lineTo(e + side * g, 1.5); }
+        const flip = r.chance(.5), M = flip ? new DOMMatrix([1, 0, 0, -1, 0, 1]) : r.chance(.5) ? new DOMMatrix([0, 1, 1, 0, 0, 0]) : new DOMMatrix(), path = new Path(); path.addPath(q, M);
+        add(p => { p.stroke(path, ground, w * 1.1); for (let i = 0; i < n; i++) p.stroke(path, cyc[i % cyc.length], w * (1 - i / n) ); });
+      }
+      if (r.chance(.6)) { part('Target'); const at = [r.range(.2, .8), r.range(.2, .8)], d = r.range(.12, .24), n = r.int(3, 5), cyc = r.shuffle([0, 1, 2, 3, 4, -1]); add(p => { for (let i = 0; i < n; i++) p.fill(disc(...at, d * (1 - i / n)), cyc[i]); }); }
+    }
+    return steps;
+  };
+
+  // Vista: one impossible building, a land for it, and a sky that has got out of hand.
+  const SCHEMES = [ // ink slots: sky, second sky, sun, second sun, far land, near land, ground, stripe, lit face, shade
+    { sky: 4, sky2: 3, sun: 2, sun2: -1, far: 3, near: 2, ground: 1, mark: 0, lit: -1, dark: 0, mid: 1 },
+    { sky: 2, sky2: 3, sun: 4, sun2: -1, far: 1, near: 0, ground: 3, mark: 1, lit: -1, dark: 0, mid: 1 },
+    { sky: 0, sky2: 1, sun: 4, sun2: 2, far: 1, near: 2, ground: 3, mark: 0, lit: -1, dark: 0, mid: 2 },
+    { sky: 0, sky2: 1, sun: 2, sun2: 4, far: 1, near: 3, ground: 4, mark: 2, lit: -1, dark: 1, mid: 3 },
+    { sky: -1, sky2: 3, sun: 2, sun2: 1, far: 3, near: 2, ground: 1, mark: 0, lit: 4, dark: 0, mid: 2 },
+    { sky: 3, sky2: 4, sun: -1, sun2: 2, far: 2, near: 1, ground: 4, mark: 2, lit: -1, dark: 0, mid: 1 },
+    { sky: 1, sky2: 2, sun: 4, sun2: 3, far: 0, near: 2, ground: 4, mark: 3, lit: -1, dark: 0, mid: 3 },
+  ];
+
+  const buildings = {
+    // stacked saucers on one stem
+    saucers(k) { const { r, x, g, w, h, add, C } = k, n = r.int(2, 4), st = w * r.range(.07, .11); k.column(x, g - h, st, h);
+      for (let i = 0; i < n; i++) { const y = g - h * mix(.36, .97, n > 1 ? i / (n - 1) : 1), a = w * .5 * mix(1, .42, i / max(1, n - 1)) * (n === 2 && !i ? .8 : 1), b = a * .17; k.saucer(x, y, a, b); }
+      k.mast(x, g - h - w * .09, h * .22); },
+    // a stepped mass with a round hole clean through it
+    ring(k) { const { r, x, g, w, h, add, C, s } = k, n = r.int(3, 6), d = min(w, h) * .23, hy = g - h * .5, hole = disc(x, hy, d), t = w * .09;
+      const body = m => { const p = new Path(); p.moveTo(x - w / 2 + m, g); for (let i = 0; i < n; i++) { const e = w / 2 * (1 - i / n * .5), a = g - h * i / n, b = g - h * (i + 1) / n; p.lineTo(x - e + m, a); p.lineTo(x - e + m, b); } for (let i = n - 1; i >= 0; i--) { const e = w / 2 * (1 - i / n * .5), a = g - h * (i + 1) / n, b = g - h * i / n; p.lineTo(x + e + m, a); p.lineTo(x + e + m, b); } p.closePath(); return p; };
+      const face = body(0), back = new Path(); for (let i = 0; i <= 12; i++) back.addPath(body(s * t * i / 12));
+      const cut = join(ALL(), disc(x, hy, d)); const through = new Path(); through.addPath(disc(x, hy, d));
+      add(p => p.clip(cut, () => { p.fill(back, C.dark); p.fill(face, C.lit); }, 'evenodd'));
+      add(p => p.clip(through, () => { const o = join(ALL(), disc(x + s * t, hy, d)); p.fill(o, C.mid, false, 'evenodd'); }));
+      const lines = new Path(); for (let i = 1; i < n; i++) { const e = w / 2 * (1 - i / n * .5); lines.moveTo(x - e, g - h * i / n); lines.lineTo(x + e, g - h * i / n); } add(p => p.clip(cut, () => p.stroke(lines, C.dark, .0016), 'evenodd')); },
+    // arches within arches
+    gate(k) { const { r, x, g, w, h, add, C } = k, n = r.int(4, 7), c = there([C.lit, C.mid, C.dark]), leg = h - w / 2;
+      const arch = e => { const p = new Path(); p.moveTo(x - e, g); p.lineTo(x - e, g - leg); p.arc(x, g - leg, e, PI, 0); p.lineTo(x + e, g); p.closePath(); return p; };
+      const inner = .3; for (let i = 0; i < n; i++) { const o = w / 2 * mix(1, inner, i / n), q = w / 2 * mix(1, inner, (i + 1) / n), p2 = join(arch(o), arch(q)); add(p => p.fill(p2, c[i % c.length], false, 'evenodd')); } },
+    // a ball in a cradle
+    orb(k) { const { r, x, g, w, h, add, C, s } = k, R = min(w * .42, h * .42), y = g - h + R, n = r.int(3, 5);
+      for (let i = 0; i < n; i++) { const u = n > 1 ? i / (n - 1) * 2 - 1 : 0, q = poly([[x + u * R * .62 - .006, y + R * .4], [x + u * R * .62 + .006, y + R * .4], [x + u * R * 1.12 + .012, g], [x + u * R * 1.12 - .012, g]]); add(p => p.fill(q, u * s > .1 ? C.dark : C.mid)); }
+      k.ball(x, y, R); const band = disc(x, y, R * 1.32, R * .2), front = rect(x - R * 1.6, y, R * 3.2, R), ball = disc(x, y, R);
+      const slab = join(disc(x, y, R * 1.34, R * .21), disc(x, y - R * .03, R * 1.04, R * .11)); add(p => p.clip(front, () => p.fill(slab, C.lit, false, 'evenodd'))); add(p => p.clip(front, () => p.stroke(band, C.dark, .0018))); },
+    // slabs stacked wider as they rise
+    inverted(k) { const { r, x, g, w, h, add, C, s } = k, n = r.int(4, 7), d = w * .13 * s, t = h / n;
+      for (let i = 0; i < n; i++) { const e = w / 2 * mix(.2, 1, pow(i / (n - 1), 1.2)), y = g - t * i; k.box(x - e, y - t * .78, e * 2, t * .78, d * mix(.4, 1, i / n)); if (i < n - 1) { const f = e * .82; k.box(x - f, y - t, f * 2, t * .22, 0, C.dark); } } },
+    // soft towers with portholes
+    pills(k) { const { r, x, g, w, h, add, C, s } = k, n = r.int(3, 5), a = w / (n * .82), hs = r.shuffle([1, .8, .62, .9, .48]).slice(0, n);
+      hs.map((v, i) => [v, i]).sort((p, q) => q[0] - p[0]).forEach(([v, i]) => { const X = x - w / 2 + a / 2 + i * (w - a) / (n - 1), H = h * v, q = new Path(); q.roundRect(X - a / 2, g - H, a, H + a, a / 2); const cut = rect(X - a, g - H - .1, a * 2, H + .1), side = X + s * a * .12;
+        const dark = rect(min(side, side + s * a), g - H - .1, a, H + .2); add(p => p.clip(cut, () => { p.fill(q, C.lit); p.clip(q, () => p.fill(dark, C.dark)); }));
+        const m = floor((H - a * .55) / (a * .5)), eyes = new Path(); for (let j = 0; j < m; j++) { const y = g - H + a * (.55 + j * .5); eyes.moveTo(X - s * a * .16 + a * .12, y); eyes.arc(X - s * a * .16, y, a * .12, 0, TAU); } if (v > .55) add(p => p.fill(eyes, C.mid)); }); },
+    // three beams that cannot meet, and do. Corners in thirds of a triangle, one face turned twice.
+    tribar(k) { const { x, g, w, h, add, C } = k, R = min(w, h) * .74, y = g - R * .5, e = .105;
+      const at = q => { const p = [0, 0]; q.forEach((v, i) => { const a = -PI / 2 + i * TAU / 3; p[0] += v * R * cos(a); p[1] += v * R * sin(a); }); return [x + p[0], y + p[1]]; }, turn = (q, n) => n ? turn([q[2], q[0], q[1]], n - 1) : q;
+      const face = [[1 - e, e, 0], [e, 1 - e, 0], [e, 2 * e, 1 - 3 * e], [2 * e, 2 * e, 1 - 4 * e], [2 * e, 1 - 3 * e, e], [1 - e, 0, e]];
+      [0, 1, 2].forEach(n => { const q = poly(face.map(v => at(turn(v, n)))); add(p => p.fill(q, [C.lit, C.mid, C.dark][n])); }); },
+  };
+
+  // -- buildings nobody drew. One strong idea each, then exact symmetry and exact repeats.
+  // Turned: a random outline spun on a lathe.
+  buildings.turned = k => {
+    const { r, x, g, w, h, add, C, s } = k, N = 220, idea = r.pick(['beads', 'beads', 'swell', 'swell', 'bulb', 'discs', 'spindle', 'steps']), rad = new Array(N + 1), hump = (t, c, b) => Math.exp(-(((t - c) / b) ** 2));
+    const ratio = r.range(.62, 1.06), n = r.int(2, 5), neck = r.range(.1, .34), rise = r.chance(.3), pw = r.pick([.5, .5, 1, 2]), c1 = r.range(.3, .82), b1 = r.range(.1, .26), foot = r.range(.15, .8), tip = r.range(.03, .3), ks = [...Array(5)].map(() => r.range(.12, 1));
+    const cuts = [0]; for (let i = 0; i < n; i++) cuts.push(cuts[i] + pow(ratio, i)); cuts.forEach((v, i) => cuts[i] = v / cuts[n]);
+    for (let i = 0; i <= N; i++) { const t = i / N; let v = 0;
+      if (idea === 'beads' || idea === 'discs' || idea === 'steps') { let j = 0; while (j < n - 1 && t > cuts[j + 1]) j++; const u = (t - cuts[j]) / (cuts[j + 1] - cuts[j]), z = pow(ratio, j); v = idea === 'beads' ? mix(neck, 1, pow(sin(PI * clamp(u, .02, .98)), pw)) * z : idea === 'discs' ? (neck * .5 + .92 * pow(max(0, 1 - abs(u - .62) / .3), .55)) * z : z * (pw > 1 ? 1 - u * .35 : 1); }
+      if (idea === 'swell') { const q = t * 4, j = min(3, floor(q)), u = smooth(q - j); v = mix(ks[j], ks[j + 1], u); }
+      if (idea === 'bulb') v = max(neck * .7 * mix(1, .6, t), sqrt(max(0, 1 - ((t - c1) / b1) ** 2)), foot * hump(t, 0, .12));
+      if (idea === 'spindle') v = mix(tip, 1, pow(sin(PI * pow(t, rise ? 1.8 : .6)), pw));
+      rad[i] = v; }
+    if (idea !== 'steps' && idea !== 'discs' && r.chance(.6)) for (let i = 0; i <= N; i++) rad[i] *= sqrt(clamp((1 - i / N) / .1)); // rounded off
+    if (rise && idea !== 'spindle') rad.reverse();
+    const top = max(...rad), W = w * (idea === 'spindle' ? r.range(.3, .55) : idea === 'discs' ? 1 : r.range(.5, .9)) / 2 / top, R = t => { const q = clamp(t) * N, i = min(N - 1, floor(q)); return mix(rad[i], rad[i + 1], q - i) * W; };
+    const side = a => rad.map((v, i) => [x + a * v * W, g - h * i / N]), body = poly([...side(-1), ...side(1).reverse()]), box = [x - w, g - h, 2 * w, h];
+    const shade = screen(box, (X, Y) => { const q = R((g - Y) / h); if (q < 1e-5) return 0; const u = (X - x) / q * s; return u > 1.2 ? 1 : (u + .12) * 1.55; }, { pitch: .0072 });
+    const skin = r.pick(['plain', 'plain', 'bands', 'ribs']), marks = new Path();
+    if (skin === 'bands') { const m = r.pick([5, 7, 9, 12]); for (let i = 0; i < m; i++) { const y = g - h * (i + .5) / m, e = R((i + .5) / m) * .12, t = h / m * .42; marks.moveTo(x - w, y - e); marks.quadraticCurveTo(x, y + e, x + w, y - e); marks.lineTo(x + w, y - e - t); marks.quadraticCurveTo(x, y + e - t, x - w, y - e - t); marks.closePath(); } }
+    if (skin === 'ribs') { for (let j = -5; j <= 5; j++) { const a = sin(j / 6 * PI / 2); side(a).forEach(([X, Y], i) => i ? marks.lineTo(X, Y) : marks.moveTo(X, Y)); } }
+    add(p => { p.fill(body, C.lit); p.clip(body, () => { if (skin === 'bands') p.fill(marks, C.mid); if (skin === 'ribs') p.stroke(marks, C.dark, .0014); p.fill(shade, C.dark, true); }); });
+    k.shape = body; k.foot = max(R(0), R(.02)) * 2; if (r.chance(.3) && !rise) k.mast(x, g - h - h * .02, h * .2);
+  };
+
+  // Carved: one plain solid, one kind of cut.
+  buildings.carved = k => {
+    const { r, x, g, w, h, add, C, s } = k, form = r.pick(['block', 'slab', 'dome', 'arch', 'disc', 'wedge', 'pylon', 'fin', 'keyhole']), t = w * r.range(.06, .16), body = new Path();
+    let W = w, H = h, mid = .5; const line = (...q) => { q.forEach(([a, b], i) => i ? body.lineTo(x + a * W / 2, g - b * H) : body.moveTo(x + a * W / 2, g - b * H)); body.closePath(); };
+    if (form === 'block') { H = min(h, w) * .85; line([-1, 0], [-1, 1], [1, 1], [1, 0]); }
+    if (form === 'slab') { W = w * r.range(.38, .6); line([-1, 0], [-1, 1], [1, 1], [1, 0]); }
+    if (form === 'dome') { W = w * 1.25; H = W / 2; mid = .45; body.arc(x, g, W / 2, PI, 0); body.closePath(); }
+    if (form === 'arch') { W = w * r.range(.5, .8); body.moveTo(x - W / 2, g); body.lineTo(x - W / 2, g - H + W / 2); body.arc(x, g - H + W / 2, W / 2, PI, 0); body.lineTo(x + W / 2, g); body.closePath(); mid = .55; }
+    if (form === 'disc') { W = min(w, h) * 1.05; H = W * .93; const a = Math.asin(.86); body.arc(x, g - W * .43, W / 2, PI - a, a); body.closePath(); mid = .46; }
+    if (form === 'wedge') { line([-1, 0], [-s * 1 > 0 ? 1 : -1, 1], [1, 0]); mid = .3; }
+    if (form === 'pylon') { const e = r.range(.25, .6); line([-1, 0], [-e, 1], [e, 1], [1, 0]); mid = .48; }
+    if (form === 'fin') { body.moveTo(x - s * W / 2, g); body.quadraticCurveTo(x + s * W * .1, g - H * .1, x + s * W * .28, g - H); body.quadraticCurveTo(x + s * W * .36, g - H * .3, x + s * W / 2, g); body.closePath(); mid = .16; }
+    if (form === 'keyhole') { const q = min(w, h) * .36; body.moveTo(x - q * 1.25, g); body.arc(x, g - H + q, q, PI * .66, PI * .34); body.lineTo(x + q * 1.25, g); body.closePath(); mid = 1 - q / H; W = q * 1.8; }
+    const cx = form === 'wedge' ? x + (-s > 0 ? 1 : -1) * W * .2 : form === 'fin' ? x + s * W * .24 : x, cy = g - H * mid, m = min(W, H) * (form === 'wedge' || form === 'fin' ? .5 : 1), cuts = [], sort = form === 'keyhole' ? r.pick(['eye', 'rings']) : form === 'fin' ? 'eye' : r.pick(['eye', 'eye', 'grid', 'arches', 'slot', 'rings', 'column', 'bite', 'door']);
+    if (sort === 'eye') cuts.push(disc(cx, cy, m * r.range(.16, .32)));
+    if (sort === 'grid') { const n = r.int(3, 6), a = m * .62 / n, sq = r.chance(.5); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const u = cx + (i - (n - 1) / 2) * a, v = cy + (j - (n - 1) / 2) * a; cuts.push(sq ? rect(u - a * .3, v - a * .3, a * .6, a * .6) : disc(u, v, a * .33)); } }
+    if (sort === 'arches' || sort === 'door') { const n = sort === 'door' ? 1 : r.int(3, 6), a = W * .8 / n, e = a * (n === 1 ? .22 : .33), H2 = H * (n === 1 ? .55 : .42); for (let i = 0; i < n; i++) { const u = (n === 1 ? cx : x) + (i - (n - 1) / 2) * a, q = new Path(); q.moveTo(u - e, g + .01); q.lineTo(u - e, g - H2 + e); q.arc(u, g - H2 + e, e, PI, 0); q.lineTo(u + e, g + .01); q.closePath(); cuts.push(q); } }
+    if (sort === 'slot') { const e = m * r.range(.03, .08); cuts.push(rect(cx - e, g - H * .9, e * 2, H)); }
+    if (sort === 'rings') cuts.push(disc(cx, cy, m * .3));
+    if (sort === 'column') { const n = r.int(3, 6), a = H * .8 / n, e = min(a * .36, m * .16); for (let i = 0; i < n; i++) cuts.push(disc(cx, g - H * .1 - a * (i + .5), e)); }
+    if (sort === 'bite') cuts.push(disc(x + s * W * .5, g - H * .98, m * r.range(.34, .52)));
+    const hole = join(...cuts), keep = join(ALL(), hole), back = new Path(), wall = new Path(), D = -s * t; for (let i = 0; i <= 70; i++) back.addPath(body, new DOMMatrix([1, 0, 0, 1, s * t * i / 70, 0])); wall.addPath(ALL()); wall.addPath(hole, new DOMMatrix([1, 0, 0, 1, s * t, 0]));
+    const outer = new Path(); outer.addPath(back); outer.addPath(body);
+    add(p => { p.clip(keep, () => { p.fill(back, C.dark); p.fill(body, C.lit); }, 'evenodd'); p.clip(outer, () => p.clip(hole, () => p.fill(wall, C.mid, false, 'evenodd'))); });
+    if (sort === 'rings') { const n = r.int(2, 4); for (let i = 0; i < n; i++) { const q = disc(cx, cy, m * (.33 + .045 * (i + 1))); add(p => p.clip(body, () => p.stroke(q, i % 2 ? C.mid : C.dark, m * .018))); } }
+    if (r.chance(k.big ? .8 : .3)) { const n = r.pick([6, 8, 12]), q = new Path(); for (let i = 1; i < n; i++) { q.moveTo(x - w, g - H * i / n); q.lineTo(x + w, g - H * i / n); } add(p => p.clip(keep, () => p.clip(body, () => p.stroke(q, C.dark, .0014)), 'evenodd')); }
+    k.shape = body; k.foot = W;
+  };
+
+  // How the scene is staged matters as much as what stands in it.
+  const STAGES = ['stand', 'stand', 'stand', 'void', 'void', 'float', 'hang', 'giant', 'world', 'cave', 'rank', 'pool'];
+
+  styles.vista = (r, T) => {
+    let steps = [], name = 'Sky'; const add = f => { f.part = name; steps.push(f); }, part = n => { name = n; }, stage = r.pick(STAGES), C = r.pick(SCHEMES), s = r.sign(), hz = stage === 'giant' ? r.range(.84, .9) : stage === 'world' ? 1.02 : stage === 'pool' ? r.range(.6, .68) : r.range(.64, .82), night = C.sky === 0;
+    const sx = r.chance(.45) ? .5 : r.range(.22, .78), sr = r.range(.15, .34), sy = r.range(.24, max(.3, min(hz, .8) - sr * .4));
+    // -- sky
+    add(p => p.flood(C.sky));
+    const sky = r.pick(['flat', 'flat', 'flat', 'bands', 'halo', 'tone', 'tone', 'tone', 'liquid', ...(r.chance(.3) ? ['rays'] : [])]);
+    if (sky === 'bands') { const n = r.int(4, 8), q = new Path(); for (let i = 0; i < n; i++) { const y = hz * pow((i + .5) / n, .8), t = hz / n * mix(.12, .85, i / n) * .7; q.rect(-.1, y, 1.2, t); } add(p => p.fill(q, C.sky2)); }
+    if (sky === 'rays') { const n = r.pick([12, 16, 18, 24]), q = new Path(); for (let i = 0; i < n; i++) { const a = i / n * TAU, b = a + PI / n; q.moveTo(sx, sy); q.lineTo(sx + 2 * cos(a), sy + 2 * sin(a)); q.lineTo(sx + 2 * cos(b), sy + 2 * sin(b)); q.closePath(); } add(p => p.fill(q, C.sky2)); }
+    if (sky === 'halo') { const n = r.int(3, 6), g = r.range(.05, .1); for (let i = n; i > 0; i--) { const q = disc(sx, sy, sr + g * i); add(p => p.fill(q, i % 2 ? C.sky2 : C.sky)); } }
+    if (sky === 'tone') { const up = r.chance(.5), q = screen([-.04, -.04, 1.08, hz + .06], (x, y) => pow(max(0, up ? 1 - y / hz : y / hz), 1.3) * .8, r.chance(.5) ? { pitch: .0085 } : { pitch: .011, angle: 0, kind: 'line' }); add(p => p.fill(q, C.sky2, true, 'nonzero', C.sky)); if (C.sky < 0 || night) { steps.pop(); add(p => p.fill(q, C.sky2)); } }
+    if (sky === 'liquid') { const inks = r.chance(.5) ? [C.sky, C.sky2] : [C.sky, C.sky2, C.sky, C.far], f = liquid(r, { ...T, density: T.density * .5 }, r.pick(['rings', 'pool', 'swirl']), [sx, sy], inks.length); add(p => p.field(f, inks)); }
+    if (night && sky !== 'liquid' && sky !== 'rays') { const q = new Path(), n = r.int(30, 90); part('Stars'); for (let i = 0; i < n; i++) { const x = r.f(), y = r.f() * hz, d = r.chance(.12) ? .0032 : r.range(.0009, .0018); q.moveTo(x + d, y); q.arc(x, y, d, 0, TAU); } add(p => p.fill(q, -1)); }
+
+    // -- what hangs in it
+    const ball = (x, y, R, lit, dark) => { const d = disc(x, y, R), q = screen([x - R, y - R, 2 * R, 2 * R], (u, v) => { const a = (u - x) / R, b = (v - y) / R, z = sqrt(max(0, 1 - a * a - b * b)); return clamp(.62 - (-s * a * .62 - b * .45 + z * .62)) * 1.5; }, { pitch: .0075, angle: PI / 4 }); add(p => { p.fill(d, lit); p.clip(d, () => p.fill(q, dark, true)); }); };
+    const planet = (x, y, R, lit, dark, ring) => { const tilt = r.range(-.5, .5), a = R * r.range(1.6, 2), b = a * r.range(.16, .3), band = join(disc(x, y, a, b, tilt), disc(x, y, a * .74, b * .74, tilt)), front = poly([[-3, 0], [3, 0], [3, 3], [-3, 3]].map(([u, v]) => [x + u * cos(tilt) - v * sin(tilt), y + u * sin(tilt) + v * cos(tilt)])), gap = disc(x, y, a * .87, b * .87, tilt); add(p => { p.fill(band, ring, false, 'evenodd'); p.stroke(gap, dark, .0022); }); ball(x, y, R, lit, dark); add(p => p.clip(front, () => { p.fill(band, ring, false, 'evenodd'); p.stroke(gap, dark, .0022); })); };
+    part('Sun'); const sun = r.pick(['plain', 'plain', 'plain', 'none', 'rings', 'sliced', 'planet', 'ball', 'ball', 'spiro']);
+    if (sun === 'plain') { const q = disc(sx, sy, sr * .7); add(p => p.fill(q, C.sun)); }
+    if (sun === 'rings') { const n = r.int(3, 6), c = there([C.sun, C.sun2, C.far === C.sun ? C.near : C.far].map(i => i === C.lit ? C.mid : i)); // a pale building would vanish against a pale ring
+      for (let i = 0; i < n; i++) { const q = disc(sx, sy, sr * (1 - i / n)); add(p => p.fill(q, c[i % c.length])); } }
+    if (sun === 'sliced') { const n = r.int(5, 8), d = disc(sx, sy, sr), q = new Path(); for (let i = 0; i < n; i++) q.rect(sx - sr, sy - sr * .15 + sr * 1.15 * i / n, sr * 2, sr * 1.15 / n * mix(.12, .72, i / n)); const cut = join(ALL(), q); add(p => p.clip(cut, () => p.fill(d, C.sun), 'evenodd')); }
+    if (sun === 'planet') planet(sx, sy, sr * .72, C.sun, C.sky === 0 ? C.sky2 : 0, C.sun2);
+    if (sun === 'ball') ball(sx, sy, sr, C.sun, C.sky === 0 ? C.sky2 : 0);
+    if (sun === 'spiro') { const d = disc(sx, sy, sr * 1.08), { groups } = figure(r, { ...T, density: .35 }, [sx, sy], sr, r.pick(['rosette', 'envelope'])), a = join(...groups.flat()); add(p => { p.fill(d, C.sun); p.stroke(a, C.sun === 0 ? -1 : 0, .0016); }); }
+    if (r.chance(.6)) { part('Moon'); const mx = clamp(sx + (sx > .5 ? -1 : 1) * r.range(.28, .5), .08, .92), my = r.range(.08, .3), mr = r.range(.022, .06); r.chance(.35) ? planet(mx, my, mr, C.sun2, C.sky === 0 ? C.sky2 : 0, C.sun) : ball(mx, my, mr, C.sun2, C.sky === 0 ? C.sky2 : 0); }
+
+    // -- land behind
+    part('Land'); const land = r.pick(['dunes', 'mesa', 'spires', 'peaks', 'none']), ridge = (y, amp, ink, sort) => { let pts = [];
+      if (sort === 'dunes') { const n = r.int(3, 5); for (let i = 0; i <= n; i++) pts.push([-.1 + 1.2 * i / n, y - (i % 2 ? amp : amp * .15) * r.range(.6, 1)]); const q = spline(pts); q.lineTo(1.2, 1.2); q.lineTo(-.2, 1.2); q.closePath(); add(p => p.fill(q, ink)); return; }
+      if (sort === 'mesa') { let x = -.1, up = r.chance(.5); while (x < 1.1) { const w = up ? r.range(.14, .34) : r.range(.1, .3), t = up ? amp * r.pick([1, 1, .55]) : 0; if (up) pts.push([x, y], [x + t * .5, y - t * .45], [x + t * .55, y - t], [x + w, y - t], [x + w + t * .05, y - t * .45], [x + w + t * .55, y]); x += w + t * .6; up = !up; } }
+      if (sort === 'spires') { let x = -.05; while (x < 1.1) { const w = r.range(.018, .04), t = amp * r.range(.5, 1.7); pts.push([x - w * 1.7, y], [x - w * .55, y - t * .8], [x - w * .25, y - t], [x + w * .25, y - t], [x + w * .5, y - t * .75], [x + w * 1.6, y]); x += w * 3 + r.range(.02, .2); } }
+      if (sort === 'peaks') { let x = -.1; while (x < 1.1) { const w = r.range(.12, .3); pts.push([x, y - amp * r.range(0, .25)], [x + w * r.range(.4, .6), y - amp * r.range(.7, 1.5)]); x += w; } }
+      const q = poly([[-.2, 1.2], [-.2, y], ...pts, [1.2, y], [1.2, 1.2]]); add(p => p.fill(q, ink)); return q; };
+    if (land !== 'none' && stage !== 'world') { ridge(hz + .002, r.range(.07, .13), C.far, land); if (r.chance(.6)) ridge(hz + .002, r.range(.02, .05), C.near, land === 'spires' ? 'dunes' : land); }
+
+    // -- ground
+    part('Floor'); const floorp = rect(-.1, hz, 1.2, 1); if (stage !== 'world') add(p => p.fill(floorp, C.ground));
+    const gr = stage === 'world' || stage === 'pool' ? 'plain' : r.pick(['plain', 'plain', 'rays', 'board', 'board', 'dispute', 'dispute', 'strips', 'contour']), vx = r.range(.3, .7);
+    if (gr === 'rays') { const q = new Path(), n = 13; for (let i = -n; i <= n; i++) { q.moveTo(vx + i * .012, hz); q.lineTo(vx + i * .24, 1.05); q.lineTo(vx + (i + .5) * .24, 1.05); q.lineTo(vx + (i + .5) * .012, hz); q.closePath(); } add(p => p.fill(q, C.mark)); }
+const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; for (let j = 0; j < 16; j++) for (let i = -30; i <= 30; i++) if ((i + j) % 2 === 0) { const a = z(1 + j * .55), b = z(1 + (j + 1) * .55), ka = (a - hz) / (1.02 - hz), kb = (b - hz) / (1.02 - hz); q.moveTo(at + i * u * ka, a); q.lineTo(at + (i + 1) * u * ka, a); q.lineTo(at + (i + 1) * u * kb, b); q.lineTo(at + i * u * kb, b); q.closePath(); } return q; };
+    if (gr === 'board') { const q = board(vx, .17); add(p => p.fill(q, C.mark)); }
+    if (gr === 'dispute') { // two floors, each with its own idea of where the distance is
+      const a = board(r.range(-.4, .1), .13), b = board(r.range(.9, 1.5), .3), m = r.range(.3, .7), L = poly([[-1, 0], [m, 0], [m + r.range(-.3, .3), 1.1], [-1, 1.1]]), other = join(rect(-1, -1, 3, 3), L); add(p => { p.clip(L, () => p.fill(a, C.mark)); p.clip(other, () => p.fill(b, C.mark), 'evenodd'); }); }
+    if (gr === 'strips') { const q = new Path(); for (let i = 1; i < 7; i++) { const y = hz + (1 - hz) * pow(i / 7, 1.8); q.rect(-.1, y, 1.2, (1 - hz) * .02 * i); } add(p => p.fill(q, C.mark)); }
+    if (gr === 'contour') { for (let i = 0; i < 4; i++) { const y = hz + (1 - hz) * (.22 + i * .24), a = r.range(.01, .035) * (i + 1) * .6; const q = spline([-.1, .2, .5, .8, 1.1].map((x, j) => [x, y + (j % 2 ? a : -a) * (i % 2 ? 1 : -1)])); q.lineTo(1.2, 1.2); q.lineTo(-.2, 1.2); q.closePath(); const ink = [C.near, C.ground, C.mark, C.ground][i]; add(p => p.fill(q, ink)); } }
+
+    if (stage !== 'world' && stage !== 'pool' && r.chance(.4)) { // the shadow of something you cannot see
+      part('Uninvited shadow'); const x = s > 0 ? 1.08 : -.08, y = r.range(hz + (1 - hz) * .5, .97), l = -s * r.range(.45, .95), t = r.range(.02, .06), rise = -(y - hz) * r.range(.3, .8), end = [x + l, y + rise], q = r.pick([() => join(poly([[x, y - t], [x, y + t], [end[0], end[1] + t * .4], [end[0], end[1] - t * .4]]), disc(end[0], end[1], t * 1.9, t * .8)), () => poly([[x, y - t * 2.5], [x, y + t * 2.5], [end[0], end[1] + t * .1], [end[0], end[1] - t * .1]]), () => { const g = new Path(); g.moveTo(x, y - t * 3); g.lineTo(end[0], end[1] - t * 1.6); g.lineTo(end[0], end[1] + t * 1.6); g.lineTo(x, y + t * 3); g.lineTo(x, y + t * 1.6); g.lineTo(end[0] - l * .2, end[1] - rise * .2 + t * .7); g.lineTo(end[0] - l * .2, end[1] - rise * .2 - t * .7); g.lineTo(x, y - t * 1.6); g.closePath(); return g; }])(), ink = C.ground === 0 ? 1 : 0; add(p => p.clip(floorp, () => p.fill(q, ink))); }
+
+    // -- the building
+    const base = mix(.34, .6, T.weight) * r.range(.9, 1.1), h = stage === 'giant' ? r.range(.78, 1) : stage === 'world' ? min(base, .4) : stage === 'float' || stage === 'hang' ? min(base * .85, .42) : stage === 'rank' ? min(base * 1.1, .62) : base, w = h * r.range(.75, 1.05) * (stage === 'rank' ? .55 : 1), x = stage === 'world' || stage === 'hang' ? .5 : stage === 'rank' ? .5 - s * .24 : abs(sx - .5) < .08 && r.chance(.5) ? .5 : clamp(1 - sx + r.range(-.08, .08), .3, .7);
+    const wr = r.range(.2, .27), g = stage === 'world' ? 1.06 - wr * 1.6 : stage === 'float' ? hz - r.range(.06, .14) : stage === 'pool' ? hz + .004 : hz + (1 - hz) * r.range(.16, .4);
+    const k = { r, x, g, w, h, s, add, C, big: stage === 'giant',
+      box(x, y, w, h, d = 0, ink = C.lit) { const f = rect(x, y, w, h), X = d > 0 ? x + w : x, e = abs(d) * .42, side = poly([[X, y], [X + d, y - e], [X + d, y + h - e], [X, y + h]]), top = poly([[x, y], [x + d, y - e], [x + w + d, y - e], [x + w, y]]); add(p => { if (d) { p.fill(side, C.dark); p.fill(top, C.mid); } p.fill(f, ink); }); },
+      column(x, y, w, h) { const f = rect(x - w / 2, y, w, h), q = rect(s > 0 ? x + w * .08 : x - w / 2, y, w * .42, h); add(p => { p.fill(f, C.lit); p.fill(q, C.dark); }); },
+      ball: (x, y, R) => ball(x, y, R, C.lit, C.dark),
+      mast(x, y, h) { const q = poly([[x - .003, y + h * .6], [x - .0008, y - h * .4], [x + .0008, y - h * .4], [x + .003, y + h * .6]]), e = disc(x, y - h * .4, .006); add(p => { p.fill(q, C.dark === C.sky ? C.lit : C.dark); p.fill(e, C.sun); }); },
+      saucer(x, y, a, b) { // a lens: lit roof, dark belly, a strip of windows between
+        const top = new Path(), low = new Path(); top.moveTo(x - a, y); top.bezierCurveTo(x - a * .5, y - b * .5, x - a * .4, y - b * 1.9, x, y - b * 1.9); top.bezierCurveTo(x + a * .4, y - b * 1.9, x + a * .5, y - b * .5, x + a, y); top.closePath(); low.moveTo(x - a, y); low.bezierCurveTo(x - a * .5, y + b * .3, x - a * .25, y + b * 1.6, x, y + b * 1.6); low.bezierCurveTo(x + a * .25, y + b * 1.6, x + a * .5, y + b * .3, x + a, y); low.closePath();
+        const n = max(6, round(a / .012)), q = new Path(); for (let i = 0; i < n; i++) { const u = (i + .5) / n * 2 - 1; q.rect(x + u * a * .62 - a * .22 / n, y - b * .32, a * .44 / n * 1.6, b * .3); }
+        const sh = rect(s > 0 ? x + a * .15 : x - a, y - 2 * b, a * .85, 2 * b), hat = screen([x - a, y - 2 * b, 2 * a, 2 * b], (u) => clamp(((u - x) / a * s - .05) * 1.3), { pitch: .0062 });
+        add(p => { p.fill(low, C.dark === C.sky ? C.mid : C.dark); p.fill(top, C.lit); p.clip(top, () => p.fill(hat, C.mid, true)); p.fill(q, C.dark); }); } };
+    const named = Object.keys(buildings).filter(n => n !== 'turned' && n !== 'carved'), kind = stage === 'void' ? r.pick(['turned', 'carved']) : r.pick(['turned', 'turned', 'turned', 'carved', 'carved', 'carved', ...r.shuffle(named).slice(0, 2)]);
+    // Draw the building into a list of its own, so it can be turned over, repeated or reflected.
+    const scene = steps; steps = []; k.foot = w * ({ orb: .8, saucers: .16, inverted: .3, tribar: .8 }[kind] ?? 1); buildings[kind](k); const tower = steps; steps = scene;
+    part('Building'); const put = (m, ink) => add(p => p.move(m, () => tower.forEach(f => f(p)))), si = C.ground === 0 ? 1 : 0, L = (1 - hz) * r.range(.35, .6), wide = max(k.foot, w * .12) / 2, over = (y, sc = 1, cx = x) => [sc, 0, 0, sc, cx - x * sc, y - g * sc];
+    const shadow = (cx, y, sc) => { part('Shadow'); const q = poly([[cx - wide * sc, y], [cx + wide * sc, y], [cx + (wide * .9 + s * w * 1.1) * sc, y + L * .55 * sc], [cx + (-wide * .9 + s * w * 1.1) * sc, y + L * .55 * sc]]); add(p => p.fill(q, si)); part('Building'); };
+    if (stage === 'void') { // not a building. A hole the shape of one, with other weather in it
+      shadow(x, g, 1); part('Hole'); const D = r.pick(SCHEMES.filter(q => q.sky !== C.sky)), y = g - h * r.range(.12, .4), q = r.range(.08, .2), u = x + r.range(-.15, .15) * w, t = y - r.range(.05, .5) * h, low = rect(-.1, y, 1.2, 1.2), moon = disc(u, t, q * .8), rim = r.chance(.5), tone = screen([x - w, g - h, 2 * w, h], (X, Y) => (Y - g + h) / h * .8, { pitch: .0085 }), dotted = r.chance(.5);
+      add(p => { p.clip(k.shape, () => { p.flood(D.sky); if (dotted) p.fill(tone, D.sky2); p.fill(moon, D.sun === D.sky ? D.sun2 : D.sun); p.fill(low, D.ground); }); if (rim) p.stroke(k.shape, C.dark, .002); }); }
+    if (stage === 'stand' || stage === 'giant' || stage === 'cave') { shadow(x, g, 1); put([1, 0, 0, 1, 0, 0]); }
+    if (stage === 'float') { // the ground came with it
+      const d = h * r.range(.3, .6), e = max(wide * 1.25, w * .3), sharp = r.chance(.5), root = new Path(), dark = disc(x, hz + (1 - hz) * .5, e * 1.1, (1 - hz) * .07); root.moveTo(x - e, g); if (sharp) { root.lineTo(x, g + d); root.lineTo(x + e, g); } else { root.bezierCurveTo(x - e, g + d * .8, x - e * .3, g + d, x, g + d); root.bezierCurveTo(x + e * .3, g + d, x + e, g + d * .8, x + e, g); } root.closePath();
+      const tone = screen([x - e, g, 2 * e, d], (X, Y) => ((X - x) / (e * (1 - (Y - g) / d * .8)) * s + .3) * 1.1, { pitch: .0072 }), lip = rect(x - e, g - .004, 2 * e, .012); add(p => { p.fill(dark, si); p.fill(root, C.mid); p.clip(root, () => p.fill(tone, C.dark, true)); p.fill(lip, C.lit); }); put([1, 0, 0, 1, 0, 0]); }
+    if (stage === 'hang') { // the ceiling is somebody's floor
+      const y = r.range(.07, .14), roof = rect(-.1, -.1, 1.2, y + .1), lip = rect(-.1, y - .012, 1.2, .012), e = disc(x, hz + (1 - hz) * .45, max(wide, w * .3), (1 - hz) * .08), ink = C.dark === C.sky ? C.mid : C.dark; add(p => { p.fill(e, si); p.fill(roof, ink); p.fill(lip, C.lit); }); put([1, 0, 0, -1, 0, y + g]); }
+    if (stage === 'world') { // a planet with room for one
+      const cy = g + sqrt(max(wr * wr - min(wide, wr * .8) ** 2, 0)) - .004; put([1, 0, 0, 1, 0, 0]); ball(x, cy, wr, C.ground === C.sky ? C.mid : C.ground, C.sky === 0 ? C.sky2 : 0); }
+    if (stage === 'rank') { const n = r.int(4, 8), f = r.range(.62, .78), all = []; let sc = 1, X = x; const vx2 = .5 + s * .3; for (let i = 0; i < n; i++) { all.push([X, sc]); X = mix(X, vx2, 1 - f); sc *= f; } all.reverse().forEach(([X, sc]) => { const y = hz + (g - hz) * sc; shadow(X, y, sc); put(over(y, sc, X)); }); }
+    if (stage === 'pool') { part('Reflection'); // still water: the same thing upside down, cut by ripples
+      const n = 13, rip = new Path(), q = r.range(.72, 1); for (let i = 0; i < n; i++) { const u = i / n; rip.rect(-.1, g + (1 - g) * pow(u, 1.25), 1.2, (1 - g) / n * mix(.95, .5, u)); } const M = [1, 0, 0, -q, 0, g + g * q], sunny = [disc(sx, 2 * hz - sy, sr, sr)]; add(p => p.clip(rip, () => { if (C.sun !== C.ground) p.clip(floorp, () => p.fill(sunny[0], C.sun)); p.move(M, () => tower.forEach(f => f(p))); })); part('Building'); put([1, 0, 0, 1, 0, 0]); }
+    if (stage !== 'world' && stage !== 'pool' && r.chance(.55)) { part('Figure'); // someone, for scale
+      const px = clamp(x - s * w * r.range(.75, 1.1), .08, .92), py = g + (1 - g) * r.range(.25, .55), m = .02, q = new Path(), ink = C.ground === 0 || (C.mark === 0 && gr !== 'plain') ? -1 : 0; q.moveTo(px + m * .13, py - m); q.arc(px, py - m, m * .13, 0, TAU); q.roundRect(px - m * .16, py - m * .84, m * .32, m * .84, m * .12); add(p => p.fill(q, ink)); }
+    if (stage === 'cave') { part('Cave'); // seen from inside something
+      const edge = night ? 1 : 0, form = r.pick(['arch', 'round', 'mouth', 'mouth', 'eye']), n = r.int(1, 4), inks = [edge, C.near === edge ? C.far : C.near, C.sky2 === edge ? C.sun : C.sky2, C.mid], cut = i => { const m = .05 + i * .035, q = new Path(), a = .5 - m;
+        if (form === 'round') q.arc(.5, .5, a * 1.02, 0, TAU);
+        if (form === 'arch') { q.moveTo(.5 - a, 1.2); q.lineTo(.5 - a, .5); q.arc(.5, .5, a, PI, 0); q.lineTo(.5 + a, 1.2); q.closePath(); }
+        if (form === 'eye') { q.moveTo(-.12 + m * 2, .5); q.quadraticCurveTo(.5, -.62 + m * 2.4, 1.12 - m * 2, .5); q.quadraticCurveTo(.5, 1.62 - m * 2.4, -.12 + m * 2, .5); q.closePath(); }
+        if (form === 'mouth') for (let j = 0; j <= 300; j++) { const b = j / 300 * TAU, d = (a + .05) * (1 + wob(cos(b), sin(b))) * pow(pow(abs(cos(b)), 3.2) + pow(abs(sin(b)), 3.2), -1 / 3.2); const X = .5 + d * cos(b), Y = .5 + d * sin(b); j ? q.lineTo(X, Y) : q.moveTo(X, Y); }
+        return q; }, wob = wobble(r, .07, 3.4);
+      for (let i = n - 1; i >= 0; i--) { const q = join(rect(-1, -1, 3, 3), cut(i)); add(p => p.fill(q, inks[i], false, 'evenodd')); } }
+    return steps;
+  };
+  // Plate: the cover of an engineering book nobody has borrowed since 1964. One diagram, drawn
+  // perfectly straight, too large or badly cropped, in one or two inks.
+  const hatch = ([x, y, w, h], gap, a = PI / 4) => { const p = new Path(), c = cos(a), s = sin(a), cx = x + w / 2, cy = y + h / 2, R = hypot(w, h) / 2 + gap, n = Math.ceil(R / gap); for (let i = -n; i <= n; i++) { const v = i * gap; p.moveTo(cx - R * c - v * s, cy - R * s + v * c); p.lineTo(cx + R * c - v * s, cy + R * s + v * c); } return p; };
+  const dashes = (x1, y1, x2, y2, on, off, dot) => { const p = new Path(), L = hypot(x2 - x1, y2 - y1), u = (x2 - x1) / L, v = (y2 - y1) / L; for (let d = 0, k = 0; d < L; k++) { const l = dot && k % 2 ? on * .16 : on; p.moveTo(x1 + u * d, y1 + v * d); p.lineTo(x1 + u * min(L, d + l), y1 + v * min(L, d + l)); d += l + off; } return p; };
+  function levels(f, from, to, step) { const N = 300, lo = -.4, d = 1.8 / (N - 1), v = new Float32Array(N * N), h = new Float32Array(N * N), out = []; for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) v[k++] = f(lo + i * d, lo + j * d); for (let L = from; L <= to; L += step) { for (let k = 0; k < h.length; k++) { const x = k % N, y = k / N | 0; h[k] = !x || !y || x === N - 1 || y === N - 1 ? -1e-6 : (v[k] - L) || 1e-9; } out.push(outline(h, N, lo, d)); } return out; }
+
+  const diagrams = {
+    // smooth flow past things that are in the way
+    flow(r, T) { const n = r.int(1, 4), sq = r.chance(.3), B = [...Array(n)].map((_, i) => [n === 1 ? .5 : r.range(.2, .8), n === 1 ? .5 : (i + .5) / n + r.range(-.06, .06), r.range(.07, n === 1 ? .27 : .15), r.chance(.35) ? r.range(-.5, .5) : 0]), gap = mix(.034, .015, T.density);
+      const f = (x, y) => { let v = y; for (const [a, b, q, c] of B) { const u = x - a, w = y - b, d = max(sq ? pow(u ** 4 + w ** 4, .5) : u * u + w * w, q * q * .8); v -= q * q * w / d; if (c) v += c * q * .5 * Math.log(d / (q * q)); } return v; };
+      const L = join(...levels(f, -.55, 1.55, gap)), body = join(...B.map(([a, b, q]) => sq ? rect(a - q * .9, b - q * .9, q * 1.8, q * 1.8) : disc(a, b, q))), hat = hatch([-.2, -.2, 1.4, 1.4], .009, r.pick([PI / 4, -PI / 4, 0])), solid = r.chance(.45);
+      return (p, I) => { p.stroke(L, I.line, I.w); p.fill(body, solid ? I.fill : I.ground); if (!solid) p.clip(body, () => p.stroke(hat, I.soft, I.w * .8)); p.stroke(body, I.line, I.w * 1.6); }; },
+    // load on a plate with holes in it
+    stress(r, T) { const n = r.int(2, 6), S = [...Array(n)].map((_, i) => [r.range(.12, .88), r.range(.12, .88), r.sign() * r.range(.5, 1.3), r.range(.02, .06)]), a = r.range(-1, 1), b = r.range(-1, 1), k = mix(.3, .16, T.density);
+      const L = levels((x, y) => { let v = a * x + b * y; for (const [u, w, m, e] of S) v += m * Math.log(hypot(x - u, y - w) + e * .4); return v; }, -4.5, 3.5, k), bold = join(...L.filter((_, i) => i % 5 === 0)), thin = join(...L.filter((_, i) => i % 5)), pins = join(...S.map(([u, w, , e]) => disc(u, w, e)));
+      return (p, I) => { p.stroke(thin, I.soft, I.w * .8); p.stroke(bold, I.line, I.w * 1.5); p.fill(pins, I.ground); p.stroke(pins, I.line, I.w * 2); }; },
+    // a part cut in half to show there is nothing inside
+    section(r, T) { const N = 160, steps = r.int(3, 8), hs = [0]; for (let i = 0; i < steps; i++) hs.push(hs[i] + r.range(.4, 1.6)); const R1 = [...Array(steps)].map(() => r.range(.1, .4)), R0 = R1.map(v => v * r.range(.2, .75)), soft = r.chance(.5), at = (R, t) => { const q = t * hs[steps]; let j = 0; while (j < steps - 1 && q > hs[j + 1]) j++; if (!soft) return R[j]; const u = (q - hs[j]) / (hs[j + 1] - hs[j]); return mix(R[j], R[min(steps - 1, j + 1)], smooth(clamp(u * 1.6 - .3))); };
+      const side = (R, s) => [...Array(N + 1)].map((_, i) => [.5 + s * at(R, i / N), .04 + .92 * i / N]), wall = s => poly([...side(R1, s), ...side(R0, s).reverse()]), l = wall(-1), q = wall(1), bore = poly([...side(R0, -1), ...side(R0, 1).reverse()]), h1 = hatch([0, 0, 1, 1], mix(.02, .009, T.density)), h2 = hatch([0, 0, 1, 1], mix(.02, .009, T.density), -PI / 4), axis = dashes(.5, -.05, .5, 1.05, .05, .012, true), odd = r.chance(.5), rungs = new Path(); hs.slice(0, -1).forEach((v, i) => { const y = .04 + .92 * v / hs[steps]; rungs.moveTo(.5 - R0[i], y); rungs.lineTo(.5 + R0[i], y); });
+      return (p, I) => { p.fill(bore, odd ? I.fill : I.ground); p.stroke(rungs, I.line, I.w); for (const [w, h] of [[l, h1], [q, odd ? h1 : h2]]) { p.fill(w, I.ground); p.clip(w, () => p.stroke(h, I.line, I.w * .7)); p.stroke(w, I.line, I.w * 2); } p.stroke(axis, I.soft, I.w); }; },
+    // a machine that is all transmission
+    engine(r, T) { const wheels = [[r.range(.25, .45), r.range(.3, .6), r.range(.12, .24)]], m = r.int(3, 7); for (let i = 1; i < m; i++) for (let t = 0; t < 30; t++) { const [x, y, q] = r.pick(wheels), a = r.range(0, TAU), z = r.range(.04, .2), g = r.chance(.5) ? q + z : q + z + r.range(.08, .3), c = [x + g * cos(a), y + g * sin(a), z]; if (wheels.every(([u, v, w]) => hypot(c[0] - u, c[1] - v) >= w + z - .001) && c[0] > .02 && c[0] < .98 && c[1] > .02 && c[1] < .98) { wheels.push(c); break; } }
+      const gear = ([x, y, q]) => { const n = max(8, round(q * 170)), p = new Path(); for (let i = 0; i < n; i++) for (const [k, e] of [[0, -.008], [.25, .008], [.5, .008], [.75, -.008]]) { const a = (i + k) / n * TAU; p[i || k ? 'lineTo' : 'moveTo'](x + (q + e) * cos(a), y + (q + e) * sin(a)); } p.closePath(); return p; };
+      const rims = join(...wheels.map(w => r.chance(.6) ? gear(w) : disc(...w))), inner = new Path(), spokes = new Path(), hubs = new Path(); for (const [x, y, q] of wheels) { inner.addPath(disc(x, y, q * .8)); hubs.addPath(disc(x, y, q * .17)); const n = r.pick([0, 3, 4, 6, 5]); for (let i = 0; i < n; i++) { const a = i / n * TAU + r.f(); spokes.moveTo(x + q * .17 * cos(a), y + q * .17 * sin(a)); spokes.lineTo(x + q * .8 * cos(a), y + q * .8 * sin(a)); } }
+      const belts = new Path(); for (let i = 1; i < wheels.length; i++) if (r.chance(.5)) { const [x, y, q] = wheels[i - 1], [u, v, w] = wheels[i], d = hypot(u - x, v - y), a = atan2(v - y, u - x), cross = r.chance(.3), b = Math.acos(clamp((q + (cross ? w : -w)) / d, -1, 1)); for (const s of [1, -1]) { belts.moveTo(x + q * cos(a + s * b), y + q * sin(a + s * b)); belts.lineTo(u + (cross ? -w : w) * cos(a + s * b), v + (cross ? -w : w) * sin(a + s * b)); } }
+      const [x0, y0, q0] = wheels[0], [x1, y1] = wheels.at(-1), arm = q0 * r.range(.5, .95), len = hypot(x1 - x0, y1 - y0) * r.range(.7, 1.5), G = r.pick([1, 9, 18, 36]), rods = new Path(), pins = new Path(), knees = []; for (let i = 0; i < G; i++) { const a = i / G * TAU + .4, u = x0 + arm * cos(a), v = y0 + arm * sin(a), b = atan2(y1 - v, x1 - u), e = [u + len * cos(b), v + len * sin(b)]; rods.moveTo(u, v); rods.lineTo(...e); knees.push(e); pins.addPath(disc(u, v, .006)); pins.addPath(disc(...e, .006)); } // where the rod would be at every hour of the day
+      const path = G > 1 ? spline([...knees, knees[0]]) : null, hot = r.int(0, wheels.length - 1), dot = disc(wheels[hot][0], wheels[hot][1], wheels[hot][2] * .8);
+      return (p, I) => { p.stroke(belts, I.line, I.w * 1.4); p.fill(rims, I.ground); p.stroke(rims, I.line, I.w * 1.6); p.fill(dot, I.fill); p.stroke(inner, I.line, I.w); p.stroke(spokes, I.line, I.w * 3); p.fill(hubs, I.line); p.stroke(rods, I.soft, I.w * (G > 1 ? 1 : 5)); if (path) p.stroke(path, I.line, I.w * 2.2); p.fill(pins, I.line); }; },
+    // straight lines between scales that do not agree
+    nomograph(r, T) { const curve = () => { const a = [r.range(.02, .98), r.range(.02, .98)], b = [1 - a[0] + r.range(-.2, .2), 1 - a[1] + r.range(-.2, .2)], c = [r.range(-.2, 1.2), r.range(-.2, 1.2)], e = r.chance(.4) ? 0 : 1; return t => { const s = 1 - t; return e ? [s * s * a[0] + 2 * s * t * c[0] + t * t * b[0], s * s * a[1] + 2 * s * t * c[1] + t * t * b[1]] : [mix(a[0], b[0], t), mix(a[1], b[1], t)]; }; };
+      const C = [...Array(r.int(2, 4))].map(curve), n = round(mix(40, 120, T.density)), fans = [], ticks = new Path(), axes = new Path(); for (let k = 0; k < C.length - 1; k++) { const p = new Path(), turn = r.chance(.6), w = r.pick([1, 1, 2, .5]); for (let i = 0; i <= n; i++) { const t = i / n, u = pow(t, w); p.moveTo(...C[k](t)); p.lineTo(...C[k + 1](turn ? 1 - u : u)); } fans.push(p); }
+      for (const c of C) { for (let i = 0; i <= 80; i++) { const [x, y] = c(i / 80); axes[i ? 'lineTo' : 'moveTo'](x, y); } for (let i = 0; i <= 100; i++) { const t = i / 100, [x, y] = c(t), [u, v] = c(t + .002), a = atan2(v - y, u - x) + PI / 2, l = i % 10 ? i % 5 ? .008 : .013 : .022; ticks.moveTo(x, y); ticks.lineTo(x + l * cos(a), y + l * sin(a)); } }
+      return (p, I) => { fans.forEach((f, i) => p.stroke(f, i % 2 ? I.line : I.soft, I.w * .75)); p.stroke(axes, I.line, I.w * 2.4); p.stroke(ticks, I.line, I.w); }; },
+    // a surface, as computed by hand
+    surface(r, T) { const n = round(mix(22, 46, T.density)), a = r.range(4, 9), b = r.range(4, 9), q = r.range(0, TAU), form = r.pick(['ripple', 'saddle', 'egg', 'pit', 'pit']), H = r.range(.12, .3) * r.sign(), z = (u, v) => { const x = u * 2 - 1, y = v * 2 - 1, d = hypot(x, y); return H * (form === 'ripple' ? cos(d * a * 1.6 + q) / (1 + d * 2) * 1.4 : form === 'saddle' ? (x * x - y * y) * 1.3 : form === 'egg' ? sin(x * a * .7 + q) * cos(y * b * .7) : 1 / (.14 + d * d * 2.4) * .28); }, at = (u, v) => [.5 + (u - v) * .55, .5 + (u + v - 1) * .3 - z(u, v)], hole = r.chance(.5) ? [r.int(4, n - 8), r.int(4, n - 8), r.int(2, 5)] : null, quads = [];
+      for (let d = 0; d < 2 * n - 1; d++) for (let i = max(0, d - n + 1); i <= min(d, n - 1); i++) { const j = d - i, in1 = hole && i >= hole[0] && i < hole[0] + hole[2] && j >= hole[1] && j < hole[1] + hole[2]; quads.push([poly([at(i / n, j / n), at((i + 1) / n, j / n), at((i + 1) / n, (j + 1) / n), at(i / n, (j + 1) / n)]), in1]); }
+      return (p, I) => { for (const [g, hot] of quads) { p.fill(g, hot ? I.fill : I.ground); p.stroke(g, I.line, I.w * .8); } }; },
+    // straight members making a curve
+    tower(r, T) { const n = r.pick([18, 24, 36, 48]), tw = r.int(3, floor(n * .42)), r1 = r.range(.2, .42), r2 = r.range(.12, .42), e = r.range(.14, .36), y1 = r.range(.1, .2), y2 = r.range(.8, .9), ring = (y, q, i) => { const a = i / n * TAU; return [.5 + q * cos(a), y + q * e * sin(a)]; }, A = new Path(), B = new Path(), hoops = new Path(); for (let i = 0; i < n; i++) { A.moveTo(...ring(y1, r1, i)); A.lineTo(...ring(y2, r2, i + tw)); B.moveTo(...ring(y1, r1, i)); B.lineTo(...ring(y2, r2, i - tw)); }
+      const m = r.int(2, 7); for (let k = 0; k <= m; k++) { const t = k / m, c = cos(tw / n * TAU), q = sqrt(max(0, (1 - t) ** 2 * r1 * r1 + t * t * r2 * r2 + 2 * t * (1 - t) * r1 * r2 * c)); hoops.addPath(disc(.5, mix(y1, y2, t), q, q * e)); } const lid = disc(.5, y1, r1, r1 * e), foot = disc(.5, y2, r2, r2 * e), both = r.chance(.7);
+      return (p, I) => { p.fill(foot, I.fill); p.stroke(hoops, I.soft, I.w); p.stroke(A, I.line, I.w * 1.2); if (both) p.stroke(B, I.line, I.w * 1.2); p.stroke(lid, I.line, I.w * 2.4); }; },
+    // squares, their roots, and the arcs that find them
+    roots(r, T) { const n = r.int(4, 9), u = r.range(.2, .34), sq = [], arcs = new Path(), diag = new Path(), k = r.pick(['row', 'spin', 'spin', 'nest']); let x = .5 - u * .9, y = .5 + u / 2;
+      if (k === 'row') for (let i = 1; i <= n; i++) { const w = u * sqrt(i); sq.push(rect(x, y - u, w, u)); diag.moveTo(x, y); diag.lineTo(x + w, y - u); const d = u * sqrt(i + 1); arcs.moveTo(x + d, y); arcs.arc(x, y, d, 0, -atan2(u, w), true); }
+      if (k === 'spin') { let px = 1, py = 0, a = 0; const z = u * .42; for (let i = 1; i <= n * 2 + 2; i++) { const s = sqrt(i), qx = px - py / s, qy = py + px / s; const P0 = [.5, .5], P1 = [.5 + px * z, .5 + py * z], P2 = [.5 + qx * z, .5 + qy * z]; sq.push(poly([P0, P1, P2])); const l = hypot(P2[0] - P1[0], P2[1] - P1[1]), ux = px / s, uy = py / s; diag.addPath(poly([P1, P2, [P2[0] + ux * l, P2[1] + uy * l], [P1[0] + ux * l, P1[1] + uy * l]])); arcs.moveTo(...P2); arcs.arc(.5, .5, hypot(qx, qy) * z, atan2(qy, qx), atan2(qy, qx) + 1); px = qx; py = qy; } }
+      if (k === 'nest') { for (let i = 0; i < n + 3; i++) { const d = .46 * pow(SQRT1_2, i), a = i * PI / 4 + PI / 4; sq.push(poly([0, 1, 2, 3].map(j => [.5 + d * cos(a + j * PI / 2), .5 + d * sin(a + j * PI / 2)]))); arcs.addPath(disc(.5, .5, d)); } }
+      const h = hatch([-.3, -.3, 1.6, 1.6], .01, r.pick([PI / 4, -PI / 4, PI / 2])), every = r.int(2, 3), hot = r.int(0, sq.length - 1);
+      return (p, I) => { sq.forEach((q, i) => { if (k === 'nest') p.fill(q, i % 2 ? I.ground : I.fill); else if (i === hot) p.fill(q, I.fill); else if (i % every === 0) p.clip(q, () => p.stroke(h, I.soft, I.w * .8)); }); sq.forEach(q => p.stroke(q, I.line, I.w * 1.5)); p.stroke(diag, I.line, I.w); p.stroke(arcs, I.soft, I.w); }; },
+    // one test, repeated. One result nobody mentions
+    specimens(r, T) { const n = r.int(3, 7), c = 1 / n, figs = [], bad = [r.int(0, n - 1), r.int(0, n - 1)], kind = r.pick(['wave', 'lobe', 'disc', 'fold', 'crack']), grid = new Path(), f1 = r.int(1, 5), odd = r.pick(['void', 'solid', 'turn', 'burst']); for (let i = 0; i <= n; i++) { grid.moveTo(i * c, 0); grid.lineTo(i * c, 1); grid.moveTo(0, i * c); grid.lineTo(1, i * c); }
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = (i + .5) * c, y = (j + .5) * c, a = (i + 1) / n, b = (j + 1) / n, R = c * .36, p = new Path(); let q; if (kind === 'wave') q = trace(120, t => [x + (t * 2 - 1) * R, y + sin(t * TAU * f1 * a * 2) * R * b]); if (kind === 'lobe') q = trace(300, t => { const u = t * TAU; return [x + R * sin((i + 1) * u), y + R * sin((j + 1) * u + PI / 3)]; }); if (kind === 'disc') { q = new Path(); q.arc(x, y, R, -PI / 2, -PI / 2 + TAU * a * .999); q.arc(x, y, R * (1 - b * .9), -PI / 2 + TAU * a * .999, -PI / 2, true); q.closePath(); } if (kind === 'fold') { q = new Path(); for (let k = 0; k <= 3 + i; k++) { const u = k / (3 + i); q.moveTo(x - R + 2 * R * u, y - R); q.lineTo(x + R - 2 * R * pow(u, 1 + j * .5), y + R); } } if (kind === 'crack') { q = new Path(); q.rect(x - R, y - R, 2 * R, 2 * R); q.moveTo(x - R, y + R * (1 - 2 * b)); q.lineTo(x + R, y - R * (1 - 2 * a)); q.moveTo(x - R * (1 - 2 * a), y - R); q.lineTo(x + R * (1 - 2 * b), y + R); } figs.push([q, i === bad[0] && j === bad[1], x, y]); }
+      const solid = kind === 'disc'; return (p, I) => { p.stroke(grid, I.soft, I.w * .8); for (const [q, wrong, x, y] of figs) { if (wrong && odd !== 'turn') { if (odd === 'solid') p.fill(rect(x - c / 2, y - c / 2, c, c), I.fill); if (odd === 'burst') { p.fill(disc(x, y, c * .82), I.fill); p.stroke(disc(x, y, c * .82), I.line, I.w * 2); } if (odd !== 'burst') continue; } const go = () => solid ? p.fill(q, I.line) : p.stroke(q, I.line, I.w * 1.7); if (wrong && odd === 'turn') { const a = .5; p.move([cos(a) * 1.5, sin(a) * 1.5, -sin(a) * 1.5, cos(a) * 1.5, x - 1.5 * (cos(a) * x - sin(a) * y), y - 1.5 * (sin(a) * x + cos(a) * y)], go); } else go(); } }; },
+  };
+  const { SQRT1_2 } = Math;
+
+  styles.plate = (r, T) => {
+    const { steps, add, part } = stack('Stock'), spot = r.pick([1, 1, 2, 2, 3]), inksOn = g => g < 0 || g > 2 ? { ground: g, line: 0, soft: r.chance(.5) ? 0 : spot === 3 ? 1 : spot, fill: spot === g ? 1 : spot } : { ground: g, line: -1, soft: r.chance(.5) ? -1 : 4, fill: g === 0 ? spot : 0 };
+    const g1 = r.pick([-1, -1, -1, -1, 4, 4, 3, 0, spot]), names = Object.keys(diagrams), kind = r.pick(names), W = mix(.0024, .0013, T.density), D = diagrams[kind](r, T);
+    const sc = r.pick([.72, .9, 1.05, 1.5, 1.9, 2.7]), turn = r.pick([0, 0, 0, PI / 2, PI, r.range(-.5, .5)]), px = sc > 1.2 ? r.range(.25, .75) : .5, py = sc > 1.2 ? r.range(.25, .75) : .5, ox = sc < 1 ? r.range(.36, .64) : .5, oy = sc < 1 ? r.range(.36, .64) : .5, a = sc * cos(turn), b = sc * sin(turn), M = [a, b, -b, a, ox - (a * px - b * py), oy - (b * px + a * py)];
+    const lay = I => p => p.move(M, () => D(p, { ...I, w: W / pow(sc, .75) })), I1 = inksOn(g1);
+    add(p => p.flood(g1)); part(kind[0].toUpperCase() + kind.slice(1)); add(lay(I1));
+    const block = r.pick(['none', 'none', 'band', 'side', 'wedge', 'round', 'bars']);
+    if (block !== 'none') { // a slab of ink, and the drawing carries on across it reversed
+      const g2 = r.pick([0, 1, 2, spot, -1].filter(g => g !== g1)), t = r.pick([.236, .382, .5, .618]), far = r.chance(.5), q = block === 'band' ? rect(-.1, far ? 1 - t : -.1, 1.2, t + .1) : block === 'side' ? rect(far ? 1 - t : -.1, -.1, t + .1, 1.2) : block === 'wedge' ? poly([[-.1, far ? 1.1 : t], [-.1, -.1], [1.1, -.1], [1.1, far ? t : 1 - t]]) : block === 'round' ? disc(r.pick([.382, .5, .618]), r.pick([.382, .5, .618]), t * .7) : join(...[0, 1, 2, 3, 4].map(i => rect(-.1, i * .2, 1.2, .2 * mix(.15, .85, i / 4)))), I2 = inksOn(g2), draw = lay(I2);
+      part('Block'); add(p => p.clip(q, () => { p.flood(g2); draw(p); }));
+    }
+    if (r.chance(.55)) { // the marks that make it official
+      part('Marks'); const ink = block === 'none' ? I1.line : I1.line, n = r.int(1, 5), q = new Path(), dots = new Path(), edge = r.sign(); for (let i = 0; i < n; i++) { const x = r.range(.25, .75), y = r.range(.15, .85), v = y + r.range(-.12, .12), e = edge > 0 ? .95 : .05; q.moveTo(x, y); q.lineTo(mix(x, e, .4), v); q.lineTo(e, v); dots.addPath(disc(x, y, .0045)); }
+      if (r.chance(.5)) for (let i = 0; i <= 50; i++) { q.moveTo(i / 50, 1); q.lineTo(i / 50, i % 10 ? i % 5 ? .991 : .985 : .975); } add(p => { p.stroke(q, ink, .0014); p.fill(dots, ink); });
+    }
+    return steps;
+  };
+
+  // What a picture is drawn on: the first ink it floods.
+  function groundOf(steps) { let g = -1, found = false; const seen = i => { if (!found) { g = i; found = true; } }, nil = () => {}, probe = { flood: seen, field: (f, inks) => seen(inks[0]), fill: nil, stroke: nil, clip: (a, go) => go(), move: (a, go) => go(), tile: nil, layer: nil }; for (const s of steps) { s(probe); if (found) break; } return g; }
+
+  // Two kinds of picture that have never met. Scenes only ever go underneath.
+  function cross(steps, style, seed, T) {
+    const r = stream(seed, 'cross'), pool = ['plate', 'chart', 'chart', 'specimen', 'specimen', 'spiro', 'spiro', 'freakout'].filter(s => s !== style), dark = g => g >= 0 && g < 3, gA = groundOf(steps); let how = r.pick(['over', 'over', 'ink', 'ink', 'behind', 'behind', 'inside', 'inside', 'inside', 'inside']), other, B, gB;
+    for (let k = 0; k < 4; k++) { other = r.pick(pool); B = styles[other](stream(seed, 'cross ' + k + other), T); gB = groundOf(B); if (how === 'inside' ? gB !== gA : dark(gB) === dark(gA)) break; }
+    if ((how === 'over' || how === 'behind') && dark(gB) !== dark(gA)) how = 'ink'; if (style === 'vista' && how === 'behind') how = 'inside';
+    const a = r.pick([0, 0, PI / 2, r.range(-.5, .5), r.range(0, TAU)]), z = r.range(.8, 1.9), c = z * cos(a), s = z * sin(a), x = r.range(.3, .7), y = r.range(.3, .7), M = [c, s, -s, c, .5 - (c * x - s * y), .5 - (s * x + c * y)], I = [1, 0, 0, 1, 0, 0], all = q => p => q.forEach(f => f(p)), name = other[0].toUpperCase() + other.slice(1), mark = (n, f) => { f.part = n; return f; };
+    if (how === 'over') return [...steps, mark(name + ' over', p => p.layer(M, gB, undefined, null, all(B)))];
+    if (how === 'ink') { const ink = r.pick(dark(gA) ? [-1, -1, 4, 3] : [0, 0, 1, 2]); return [...steps, mark(name + ' in one ink', p => p.layer(M, gB, ink, null, all(B)))]; }
+    if (how === 'behind') return [mark('Ground', p => p.flood(gB)), mark(name + ' behind', p => p.move(M, () => all(B)(p))), mark(style[0].toUpperCase() + style.slice(1), p => p.layer(I, gA, undefined, null, all(steps)))];
+    return [...steps, mark(name + ' inside', p => p.layer(M, gB, 'solid', null, all(B), { ground: gA, go: all(steps) }))];
+  }
+
+  // Laid over itself. The same picture again, turned. Wherever a layer has only ground, the one under it shows.
+  function overlay(steps, r) {
+    const ground = groundOf(steps);
+    const all = p => steps.forEach(f => f(p)), out = [...steps], round2 = (a, z = 1, x = .5, y = .5) => { const c = z * cos(a), s = z * sin(a); return [c, s, -s, c, x - (c * x - s * y), y - (s * x + c * y)]; }, add = (name, m, ink, clip) => { const f = p => { const go = () => p.layer(m, ground, ink, clip, all); clip ? p.clip(clip, go) : go(); }; f.part = name; out.push(f); };
+    const kind = r.pick(['twice', 'twice', 'ink', 'ink', 'wheel', 'spiral', 'discs', 'discs', 'near']), spare = [0, 1, 2, 3, 4, -1].filter(i => i !== ground), odd = () => r.pick([PI / 2, PI / 4, PI / 3, PI / 6, r.range(.08, .5), r.range(.5, 3)]) * r.sign();
+    if (kind === 'twice') add('Turned layer', round2(odd(), r.pick([1, 1, 1.4, .7])));
+    if (kind === 'ink') add('Second ink', round2(odd(), r.pick([1, 1, 1.25, 1.8])), r.pick(spare));
+    if (kind === 'near') { const a = r.range(.03, .12) * r.sign(); add('Near miss', round2(a, r.range(.95, 1.08), r.range(.2, .8), r.range(.2, .8)), r.chance(.5) ? r.pick(spare) : undefined); }
+    if (kind === 'wheel') { const n = r.pick([3, 4, 5, 6]), x = r.pick([.5, .5, r.range(.2, .8)]), y = r.pick([.5, .5, r.range(.2, .8)]); for (let i = 1; i < n; i++) add('Turn ' + i, round2(i / n * TAU, 1, x, y)); }
+    if (kind === 'spiral') { const n = r.int(3, 5), a = r.range(.2, 1.2) * r.sign(), z = r.range(.62, .84), x = r.range(.35, .65), y = r.range(.35, .65); for (let i = 1; i <= n; i++) add('Smaller ' + i, round2(a * i, pow(z, i), x, y)); }
+    if (kind === 'discs') { const n = r.int(2, 6), a = odd(), x = r.pick([.5, .5, r.range(.3, .7)]), y = r.pick([.5, .5, r.range(.3, .7)]), R = r.range(.36, .56); for (let i = 0; i < n; i++) add('Disc ' + (i + 1), round2(a * (i + 1), 1, x, y), 'solid', disc(x, y, R * (1 - i / n))); }
+    return out;
+  }
+
+  // Chart: maps and plots of places and events that did not happen. No numbers and
+  // no lettering: the marks are there for what they look like.
+  function lattice(r) { const G = [...Array(1024)].map(() => r.f() * 2 - 1); return (x, y) => { const i = floor(x), j = floor(y), a = smooth(x - i), b = smooth(y - j), g = (u, v) => G[(Math.imul(u, 73) + Math.imul(v, 179)) & 1023]; return mix(mix(g(i, j), g(i + 1, j), a), mix(g(i, j + 1), g(i + 1, j + 1), a), b); }; }
+  function terrain(r, T, calm) { // height 0 to 1. Now and then something with corners is under it
+    const n = lattice(r), f = r.range(1.6, 3.6) * (calm ? .7 : 1), oct = calm ? 2 : r.int(3, 5), ridged = !calm && r.chance(.35), warp = r.range(0, .5), ox = r.range(0, 40), oy = r.range(0, 40), odd = r.chance(calm ? .15 : .4) ? r.pick(['square', 'disc', 'steps', 'trench']) : null, ax = r.range(.3, .7), ay = r.range(.3, .7), q = r.range(.1, .24), a = r.pick([0, 0, r.range(0, PI)]), ca = cos(a), sa = sin(a), lift = r.range(.25, .6) * r.sign();
+    const raw = (x, y) => { const u = x * f + ox + warp * n(x * 2 + 9, y * 2), v = y * f + oy + warp * n(x * 2, y * 2 + 9); let s = 0, k = 1, m = 1; for (let i = 0; i < oct; i++) { const w = n(u * m, v * m); s += (ridged ? .6 - abs(w) * 1.6 : w) * k; k *= .46; m *= 2.03; }
+      if (odd) { const X = (x - ax) * ca + (y - ay) * sa, Y = (y - ay) * ca - (x - ax) * sa, d = odd === 'disc' ? hypot(X, Y) : odd === 'trench' ? abs(X) * 2.4 : max(abs(X), abs(Y)), e = clamp((q - d) / .02 + .5); s = odd === 'steps' ? s + lift * Math.ceil(clamp(1 - d / q) * 4) / 4 * 1.6 : mix(s, lift * 1.8, smooth(e) * (odd === 'trench' ? .8 : .92)); } return s; };
+    let lo = 9, hi = -9; for (let j = 0; j <= 40; j++) for (let i = 0; i <= 40; i++) { const v = raw(i / 40, j / 40); lo = min(lo, v); hi = max(hi, v); } return (x, y) => (raw(x, y) - lo) / (hi - lo);
+  }
+  function sheet(z, N = 340) { // one reading of the surface, many lines from it
+    const lo = -.02, d = 1.04 / (N - 1), v = new Float32Array(N * N); for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) v[k++] = z(lo + i * d, lo + j * d); const h = new Float32Array(N * N);
+    return (L, below) => { for (let k = 0; k < h.length; k++) { const x = k % N, y = k / N | 0; h[k] = !x || !y || x === N - 1 || y === N - 1 ? -1e-6 : ((below ? L - v[k] : v[k] - L) || 1e-9); } return outline(h, N, lo, d); };
+  }
+  const along = (pts, step) => { const out = []; let need = step / 2; for (let i = 1; i < pts.length; i++) { const [a, b] = pts[i - 1], [c, d] = pts[i], l = hypot(c - a, d - b); let at = need; while (at < l) { out.push([a + (c - a) * at / l, b + (d - b) * at / l, atan2(d - b, c - a)]); at += step; } need = at - l; } return out; };
+  const ramble = (r, n = 5, wild = .28) => { const a = r.range(0, TAU), p = []; for (let i = 0; i <= n; i++) { const t = i / n * 1.5 - .75, w = r.range(-wild, wild); p.push([.5 + t * cos(a) - w * sin(a), .5 + t * sin(a) + w * cos(a)]); } const q = []; for (let i = 0; i < n; i++) for (let k = 0; k < 24; k++) { const t = k / 24, g = j => p[clamp(i + j, 0, n)], c = d => .5 * (2 * g(0)[d] + (g(1)[d] - g(-1)[d]) * t + (2 * g(-1)[d] - 5 * g(0)[d] + 4 * g(1)[d] - g(2)[d]) * t * t + (3 * g(0)[d] - g(-1)[d] - 3 * g(1)[d] + g(2)[d]) * t ** 3); q.push([c(0), c(1)]); } return q; };
+
+  const charts = {
+    topo(k) { const { r, T, on, C, w } = k, z = terrain(r, T), at = sheet(z), n = round(mix(14, 38, T.density)), wet = r.chance(.55) ? r.range(.18, .42) : -1, tint = r.pick(['none', 'none', 'bands', 'high']);
+      if (tint === 'bands') { const L = [.3, .45, .6, .75, .88], c = r.shuffle([C.wash, C.wash2, C.ground, C.hot, C.wash]); L.forEach((l, i) => { const q = at(l); on('Relief', p => p.fill(q, c[i], false, 'evenodd')); }); } if (tint === 'high') { const q = at(r.range(.6, .8)); on('High ground', p => p.fill(q, C.hot, false, 'evenodd')); }
+      const thin = new Path(), bold = new Path(); for (let i = 1; i < n; i++) { const L = i / n; if (L < wet) continue; const q = at(L), big = i % 5 === 0; (big ? bold : thin).addPath(q); }
+      on('Contours', p => p.stroke(thin, C.soft, w * .7)); on('Index contours', p => p.stroke(bold, C.line, w * 1.5));
+      if (wet > 0) { const q = at(wet, true), a = hatch([0, 0, 1, 1], .0075, 0), solid = r.chance(.5); on('Water', p => { p.fill(q, solid ? C.sea : C.ground, false, 'evenodd'); if (!solid) p.clip(q, () => p.stroke(a, C.soft, w * .7), 'evenodd'); p.stroke(q, C.line, w * 1.4); }); }
+      const peaks = [], X = new Path(); for (let j = 1; j < 24; j++) for (let i = 1; i < 24; i++) { const v = z(i / 24, j / 24); if (v > .6 && [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].every(([a, b]) => z((i + a) / 24, (j + b) / 24) < v)) peaks.push([i / 24, j / 24, v]); } for (const [x, y, v] of peaks) { X.addPath(poly([[x, y - .009], [x + .008, y + .005], [x - .008, y + .005]])); } on('Summits', p => p.fill(X, C.line)); },
+
+    weather(k) { const { r, T, on, C, w } = k, z = terrain(r, T, true), at = sheet(z, 260), n = round(mix(9, 20, T.density)), iso = new Path(), rain = at(r.range(.18, .4), true), drops = hatch([0, 0, 1, 1], .011, PI / 3), dense = r.chance(.35);
+      on('Rain', p => { if (dense) p.fill(rain, C.wash, false, 'evenodd'); p.clip(rain, () => p.stroke(drops, C.soft, w), 'evenodd'); });
+      for (let i = 1; i < n; i++) { const q = at(i / n); iso.addPath(q); } on('Isobars', p => p.stroke(iso, C.line, w * 1.3));
+      const barbs = new Path(), eyes = new Path(), full = new Path(), g = r.int(7, 13); for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) { const x = (i + .5) / g, y = (j + .5) / g, e = .01, dx = (z(x + e, y) - z(x - e, y)) / (2 * e), dy = (z(x, y + e) - z(x, y - e)) / (2 * e), a = atan2(dy, dx) + PI / 2 + .3, m = min(6, round(hypot(dx, dy) * 2.2)), l = .52 / g; (z(x, y) < .45 ? full : eyes).addPath(disc(x, y, .0055)); if (!m) continue; barbs.moveTo(x, y); barbs.lineTo(x + l * cos(a), y + l * sin(a)); for (let b = 0; b < m; b++) { const t = l * (1 - b * .16), u = x + t * cos(a), v = y + t * sin(a); barbs.moveTo(u, v); barbs.lineTo(u + l * .36 * cos(a + 1.15), v + l * .36 * sin(a + 1.15)); } }
+      on('Wind', p => { p.stroke(barbs, C.line, w); p.fill(join(eyes, full), C.ground); p.fill(full, C.line); p.stroke(eyes, C.line, w); });
+      for (let f = 0, m = r.int(1, 3); f < m; f++) { const pts = ramble(r), line = open(pts), sort = r.pick(['cold', 'warm', 'both']), teeth = new Path(), s = r.sign(), q = .017; along(pts, .062).forEach(([x, y, a], i) => { if (sort === 'cold' || sort === 'both' && i % 2) teeth.addPath(poly([[x - q * cos(a), y - q * sin(a)], [x + q * cos(a), y + q * sin(a)], [x - s * q * 1.6 * sin(a), y + s * q * 1.6 * cos(a)]])); else { const c = new Path(); s > 0 ? c.arc(x, y, q, a, a + PI) : c.arc(x, y, q, a + PI, a + TAU); c.closePath(); teeth.addPath(c); } }); on('Front', p => { p.stroke(line, C.hot, w * 3); p.fill(teeth, C.hot); }); }
+    },
+
+    nautical(k) { const { r, T, on, C, w } = k, z = terrain(r, T), at = sheet(z), sea = r.range(.45, .68), land = at(sea), lines = new Path(), m = r.int(3, 7), deep = at(sea * r.range(.35, .55), true);
+      on('Deep water', p => p.fill(deep, C.wash, false, 'evenodd')); for (let i = 1; i <= m; i++) lines.addPath(at(sea - .012 * i * (1 + i * .16)));
+      if (r.chance(.65)) { const web = new Path(), hub = [r.range(.3, .7), r.range(.3, .7)], R = r.range(.3, .5), nodes = [hub]; for (let i = 0; i < 16; i++) nodes.push([hub[0] + R * cos(i * PI / 8), hub[1] + R * sin(i * PI / 8)]); nodes.forEach(([x, y], j) => { const c = j ? 8 : 16; for (let i = 0; i < c; i++) { const a = i / c * PI + (j % 2 ? 0 : PI / 32) * (j ? 1 : 0); web.moveTo(x - 2 * cos(a), y - 2 * sin(a)); web.lineTo(x + 2 * cos(a), y + 2 * sin(a)); } }); on('Bearings', p => p.stroke(web, C.soft, w * .5)); }
+      on('Shoals', p => p.stroke(lines, C.soft, w * .7)); on('Land', p => { p.fill(land, C.land, false, 'evenodd'); p.stroke(land, C.line, w * 1.8); });
+      const N = new Path(), g = round(mix(13, 24, T.density)); for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) { const x = (i + .5 + (j % 2) * .5) / g, y = (j + .5) / g, d = sea - z(x, y); const e = .0025 + d * .012; if (d > .035) { if (d > .22) { N.moveTo(x - e, y); N.lineTo(x + e, y); N.moveTo(x, y - e); N.lineTo(x, y + e); } else N.addPath(disc(x, y, e * .5)); } } on('Soundings', p => p.stroke(N, C.line, w * .8));
+      const [x, y] = [r.range(.2, .8), r.range(.2, .8)], q = r.range(.07, .14), rose = new Path(); rose.addPath(disc(x, y, q)); rose.addPath(disc(x, y, q * .74)); for (let i = 0; i < 72; i++) for (const [o, l] of [[q, i % 9 ? i % 3 ? .06 : .1 : .17], ...(i % 2 ? [] : [[q * .74, i % 6 ? .06 : .12]])]) { const a = i / 72 * TAU + (o === q ? 0 : .13); rose.moveTo(x + o * cos(a), y + o * sin(a)); rose.lineTo(x + (o - l * q) * cos(a), y + (o - l * q) * sin(a)); } on('Compass', p => p.stroke(rose, C.hot, w));
+      const legs = [[r.range(0, .3), r.range(0, 1)]]; for (let i = 0; i < r.int(3, 6); i++) { const [a, b] = legs.at(-1); legs.push([a + r.range(.08, .3), clamp(b + r.range(-.35, .35), .05, .95)]); } const track = new Path(), stops = new Path(); legs.forEach(([a, b], i) => { stops.addPath(disc(a, b, .007)); if (i) track.addPath(dashes(...legs[i - 1], a, b, .014, .007)); }); on('Track', p => { p.stroke(track, C.hot, w * 1.8); p.fill(stops, C.hot); }); },
+
+    currents(k) { const { r, T, on, C, w } = k, z = terrain(r, T, true), g = round(mix(20, 44, T.density)), slow = new Path(), fast = new Path(), heads = new Path(), taken = new Uint8Array(10000), len = r.int(24, 90), solid = [r.range(.25, .75), r.range(.25, .75), r.range(.05, .16)];
+      const vel = (x, y) => { const e = .004, u = z(x, y + e) - z(x, y - e), v = z(x - e, y) - z(x + e, y); return [u / (2 * e), v / (2 * e)]; }; for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) { let x = (i + .5 + (j % 2) * .5) / g, y = (j + .5) / g; const pts = [[x, y]]; let sp = 0; for (let t = 0; t < len; t++) { const [u, v] = vel(x, y), m = hypot(u, v) || 1; sp += m; x += u / m * .006; y += v / m * .006; const c = clamp(floor(x * 100), 0, 99) + 100 * clamp(floor(y * 100), 0, 99); if (t > 3 && taken[c] > 2 || x < -.05 || x > 1.05 || y < -.05 || y > 1.05) break; if (t % 3 === 0) taken[c]++; pts.push([x, y]); } if (pts.length < 8) continue; const strong = sp / pts.length > 1.5; (strong ? fast : slow).addPath(open(pts)); const [a, b] = pts.at(-1), [c, d] = pts.at(-3), an = atan2(b - d, a - c), q = strong ? .009 : .006; heads.addPath(poly([[a + q * cos(an), b + q * sin(an)], [a + q * cos(an + 2.5), b + q * sin(an + 2.5)], [a + q * cos(an - 2.5), b + q * sin(an - 2.5)]])); }
+      on('Slow', p => p.stroke(slow, C.soft, w)); on('Fast', p => { p.stroke(fast, C.line, w * 2); p.fill(heads, C.line); }); if (r.chance(.6)) { const q = r.chance(.5) ? disc(...solid) : rect(solid[0] - solid[2], solid[1] - solid[2], solid[2] * 2, solid[2] * 2); on('Station', p => { p.fill(q, C.hot); p.stroke(q, C.line, w * 2); }); } },
+
+    tremor(k) { const { r, T, on, C, w } = k, dots = new Path(), rings = new Path(), hot = new Path(), faults = r.int(1, 3); for (let f = 0; f < faults; f++) { const pts = ramble(r, 5, .2), s = r.sign(), teeth = new Path(), q = .009; along(pts, .034).forEach(([x, y, a]) => teeth.addPath(poly([[x - q * cos(a), y - q * sin(a)], [x + q * cos(a), y + q * sin(a)], [x - s * q * 1.7 * sin(a), y + s * q * 1.7 * cos(a)]]))); const line = open(pts); on('Fault', p => { p.stroke(line, C.line, w * 2); p.fill(teeth, C.line); });
+        for (let i = 0, n = round(mix(120, 420, T.density)); i < n; i++) { const [x, y] = r.pick(pts), e = .07 * pow(r.f(), 1.5), a = r.range(0, TAU), m = .0018 * pow(max(r.f(), .004), -.62), c = [x + e * cos(a), y + e * sin(a), min(m, .11)]; (m > .034 ? hot : m > .0085 ? rings : dots).addPath(disc(...c)); } }
+      const g = r.int(4, 9), grid = new Path(); for (let i = 1; i < g; i++) { grid.moveTo(i / g, 0); grid.lineTo(i / g, 1); grid.moveTo(0, i / g); grid.lineTo(1, i / g); } on('Grid', p => p.stroke(grid, C.soft, w * .6)); on('Tremors', p => { p.fill(dots, C.line); p.stroke(rings, C.line, w); }); on('Events', p => { p.fill(hot, C.hot, true); p.stroke(hot, C.line, w); }); },
+
+    drum(k) { const { r, T, on, C, w } = k, n = round(mix(22, 64, T.density)), ev = [...Array(r.int(2, 6))].map(() => [r.int(1, n - 2), r.range(.05, .85), r.range(1.5, 13), r.range(.06, .5)]), a = [new Path(), new Path()], beat = r.range(140, 420), noise = lattice(r), dead = r.chance(.4) ? r.int(3, n - 3) : -1;
+      for (let j = 0; j < n; j++) { const y0 = (j + .5) / n, q = []; for (let i = 0; i <= 900; i++) { const x = i / 900; let v = .1 * noise(x * 260, j * 7) + .06 * sin(x * 40 + j); for (const [row, at, m, len] of ev) { const t = x - at + (j - row); if (t > 0 && t < 3) v += m * Math.exp(-t / len) * min(1, t / .008) * sin(t * beat) * (.55 + .45 * noise(t * 90, row)); } if (j === dead && x > .3) v = 0; q.push([x, y0 + v / n * .9]); } a[j % 2].addPath(open(q)); }
+      on('Record', p => { p.stroke(a[0], C.line, w * .9); p.stroke(a[1], C.soft, w * .9); }); const m = r.range(.1, .9), pin = open([[m, 0], [m, 1]]); on('Time', p => p.stroke(pin, C.hot, w * 2)); },
+
+    census(k) { const { r, T, on, C, w } = k, z = terrain(r, T, r.chance(.5)), n = round(mix(18, 52, T.density)), M = .06, S = 1 - 2 * M - .12, c = S / n, cells = new Path(), over = new Path(), rows = new Path(), form = r.pick(['square', 'disc', 'bar']), cut = r.range(.72, .9), sums = [[], []]; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = clamp(z((i + .5) / n, (j + .5) / n)), x = M + (i + .5) * c, y = M + (j + .5) * c, q = c * .48 * sqrt(v); sums[0][i] = (sums[0][i] || 0) + v; sums[1][j] = (sums[1][j] || 0) + v; (v > cut ? over : cells).addPath(form === 'disc' ? disc(x, y, q) : form === 'square' ? rect(x - q, y - q, 2 * q, 2 * q) : rect(x - c * .42, y + c * .46 - v * c * .92, c * .84, v * c * .92)); }
+      for (let i = 0; i < n; i++) { rows.rect(M + i * c + c * .15, 1 - M - .1 + .1 * (1 - sums[0][i] / n), c * .7, .1 * sums[0][i] / n); rows.rect(1 - M - .1, M + i * c + c * .15, .1 * sums[1][i] / n, c * .7); } on('Counts', p => p.fill(cells, C.line)); on('Exceptions', p => p.fill(over, C.hot)); on('Totals', p => p.fill(rows, C.soft)); },
+
+    routes(k) { const { r, T, on, C, w } = k, n = r.int(14, 46), P = [...Array(n)].map(() => [r.range(.04, .96), r.range(.04, .96), 0]), few = new Path(), many = new Path(), hubs = r.int(1, 4), lift = r.range(.15, .6) * r.sign(); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { if (i === j) continue; const hub = j < hubs; if (!(hub ? r.chance(.75) : r.chance(.02 + T.density * .06))) continue; const [a, b] = P[i], [c, d] = P[j]; P[i][2]++; P[j][2]++; const q = hub ? many : few; q.moveTo(a, b); q.quadraticCurveTo((a + c) / 2 - (d - b) * lift, (b + d) / 2 + (c - a) * lift, c, d); } const dots = join(...P.map(([x, y, m]) => disc(x, y, .003 + .0042 * sqrt(m)))), top = P.slice(0, hubs).map(([x, y, m]) => disc(x, y, .0042 * sqrt(m) * 2.6));
+      on('Minor routes', p => p.stroke(few, C.soft, w * .8)); on('Routes', p => p.stroke(many, C.line, w * .8)); on('Hubs', p => top.forEach(q => { p.fill(q, C.hot); p.stroke(q, C.line, w * 1.4); })); on('Places', p => p.fill(dots, C.line)); },
+
+    core(k) { const { r, T, on, C, w } = k, n = r.int(3, 8), m = r.int(6, 13), W = .9 / n * r.range(.35, .7), noise = lattice(r), th = [...Array(m)].map(() => r.range(.4, 1.6)), sum = th.reduce((a, b) => a + b), fault = r.int(1, n - 1), slip = r.chance(.6) ? r.range(.06, .2) * r.sign() : 0; const top = (i, j) => { let y = 0; for (let q = 0; q < j; q++) y += th[q] / sum; return .06 + .88 * clamp(y + .1 * noise(i * .7 + 3, j * .5) + (i >= fault ? slip : 0)); }, X = i => .05 + .9 * (i + .5) / n, fills = [0, 1, 2, 3, 4, 5].map(() => new Path()), box = new Path(), ties = new Path(), kind = th.map((_, j) => r.int(0, 5));
+      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = top(i, j), b = j === m - 1 ? .94 : top(i, j + 1); if (b - a < .002) continue; const q = rect(X(i) - W / 2, a, W, b - a); fills[kind[j]].addPath(q); box.addPath(q); if (i < n - 1) ties.addPath(dashes(X(i) + W / 2, a, X(i + 1) - W / 2, top(i + 1, j), .012, .007)); }
+      const h1 = hatch([0, 0, 1, 1], .0085), h2 = hatch([0, 0, 1, 1], .0085, -PI / 4), h3 = hatch([0, 0, 1, 1], .006, 0), pts = screen([0, 0, 1, 1], () => .12, { pitch: .013 }); on('Ties', p => p.stroke(ties, C.soft, w)); on('Cores', p => { p.fill(box, C.ground); p.fill(fills[0], C.line); p.fill(fills[1], C.hot); p.clip(fills[2], () => p.stroke(h1, C.line, w)); p.clip(fills[3], () => { p.stroke(h1, C.soft, w); p.stroke(h2, C.soft, w); }); p.clip(fills[4], () => p.stroke(h3, C.line, w)); p.clip(fills[5], () => p.fill(pts, C.line)); p.stroke(box, C.line, w * 1.3); }); },
+  };
+
+  styles.chart = (r, T) => {
+    const { steps, add, part } = stack('Stock'), hot = r.pick([1, 1, 2, 2]), other = hot === 1 ? 2 : 1, C = r.pick([
+      { ground: -1, wash: 4, wash2: 3, sea: other, land: r.pick([4, 3, hot]), line: 0, soft: r.pick([0, other, other]), hot }, { ground: -1, wash: 4, wash2: 3, sea: 3, land: 0, line: 0, soft: other, hot }, { ground: 4, wash: -1, wash2: 3, sea: other, land: -1, line: 0, soft: r.pick([0, other]), hot },
+      { ground: 0, wash: 1, wash2: 2, sea: other, land: r.pick([other, -1]), line: -1, soft: r.pick([3, 4]), hot: r.pick([2, 3]) }, { ground: other, wash: 0, wash2: hot, sea: 0, land: r.pick([0, 4]), line: -1, soft: 4, hot: r.pick([0, 3]) }]);
+    if (C.land === -1 && C.line === -1) C.line = 4; const kind = r.pick(['topo', 'topo', 'topo', 'weather', 'weather', 'nautical', 'nautical', 'nautical', 'currents', 'tremor', 'drum', 'census', 'routes', 'core']), w = mix(.0019, .0012, T.density), held = Path; add(p => p.flood(C.ground));
+    const framed = r.chance(.45), m = r.range(.05, .1), F = framed ? rect(m, m, 1 - 2 * m, 1 - 2 * m) : null, crop = r.chance(.3) ? r.range(1.5, 2.6) : 1, cx = r.range(.25, .75), cy = r.range(.25, .75), s = framed ? 1 - 2 * m : 1, M = framed && crop === 1 ? [s, 0, 0, s, m, m] : crop > 1 ? [crop, 0, 0, crop, .5 - crop * cx, .5 - crop * cy] : null;
+    const on = (name, go) => { part(name); const g = M ? p => p.move(M, () => go(p)) : go; add(F ? p => p.clip(F, () => g(p)) : g); };
+    Path = Tracer; try { charts[kind]({ r, T, on, C, w: w / sqrt(crop) }); } finally { Path = held; } // the lines are read back to place figures on them
+    if (framed) { part('Border'); const n = r.pick([10, 16, 20, 25]), z = new Path(), t = .009, a = m - t * 1.5, S = 1 - 2 * a; for (let i = 0; i < n; i++) if (i % 2) for (const e of [[a + S * i / n, a, S / n, t], [a + S * i / n, 1 - a - t, S / n, t], [a, a + S * i / n, t, S / n], [1 - a - t, a + S * i / n, t, S / n]]) z.rect(...e); const o = join(rect(a, a, S, S), rect(a + t, a + t, S - 2 * t, S - 2 * t)); add(p => { p.fill(z, C.line); p.stroke(o, C.line, .0014); }); }
+    return steps;
+  };
+
+  // Specimen: natural history, drawn by someone who trusted symmetry more than nature. Everything is
+  // exact: exact repeats, exact mirrors. Each creature lives in the unit square around its centre.
+  const GOLD = PI * (3 - sqrt(5)), mirror = [-1, 0, 0, 1, 1, 0];
+  const polar = (n, f) => { const q = []; for (let i = 0; i < n; i++) { const a = i / n * TAU, d = f(a); q.push([.5 + d * cos(a), .5 + d * sin(a)]); } return q; };
+  const spun = (n, go) => { for (let i = 0; i < n; i++) { const a = i / n * TAU, c = cos(a), s = sin(a); go(a, (x, y) => [.5 + x * c - y * s, .5 + x * s + y * c], i); } }; // x runs outward
+  const cubic = (path, f, a, b, c, d) => { path.moveTo(...f(...a)); path.bezierCurveTo(...f(...b), ...f(...c), ...f(...d)); };
+  function cells(pts, box) { // the ground nearest each point, by cutting the box with every neighbour
+    return pts.map(([x, y], i) => { let q = box; for (let j = 0; j < pts.length && q.length; j++) { if (i === j) continue; const [u, v] = pts[j], nx = u - x, ny = v - y; if (nx * nx + ny * ny > .09) continue; const m = (nx * (x + u) + ny * (y + v)) / 2, out = []; for (let k = 0; k < q.length; k++) { const a = q[k], b = q[(k + 1) % q.length], da = m - nx * a[0] - ny * a[1], db = m - nx * b[0] - ny * b[1]; if (da >= 0) out.push(a); if (da * db < 0) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } } q = out; } return [q, x, y]; }).filter(c => c[0].length > 2); }
+  const soften = (path, q, x, y, k) => { const m = q.map(([a, b]) => [x + (a - x) * k, y + (b - y) * k]), h = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; path.moveTo(...h(m.at(-1), m[0])); m.forEach((p, i) => path.quadraticCurveTo(...p, ...h(p, m[(i + 1) % m.length]))); path.closePath(); };
+
+  function spines(r, n, R, reach) { // n-fold, long and short in turn
+    const out = new Path(), fine = new Path(), kind = r.pick(['needle', 'needle', 'blade', 'barb', 'barb', 'fork', 'whorl', 'crown']), b = min(.02, R * PI / n * r.range(.16, .42)), short = r.range(.35, .85), bars = r.int(3, 9);
+    spun(n, (a, f, i) => { const L = reach * (i % 2 ? short : 1), e = R + L; out.addPath(poly(kind === 'blade' ? [f(R * .97, -b * .4), f(R + L * .3, -b * 1.3), f(e, 0), f(R + L * .3, b * 1.3), f(R * .97, b * .4)] : [f(R * .97, -b), f(e, 0), f(R * .97, b)]));
+      if (kind === 'barb') for (let k = 1; k <= bars; k++) { const x = R + L * k / (bars + 1), h = b * 2.6 * (1 - k / (bars + 2)); for (const s of [1, -1]) cubic(fine, f, [x, 0], [x + h * .4, s * h * .4], [x + h, s * h], [x + h * 1.8, s * h * 1.1]); }
+      if (kind === 'fork') for (const s of [1, -1]) for (const q of [.45, .7]) { const x = R + L * q, h = L * (1 - q); cubic(fine, f, [x, 0], [x + h * .3, s * h * .05], [x + h * .7, s * h * .25], [x + h, s * h * .6]); }
+      if (kind === 'whorl') for (let k = 1; k <= 4; k++) { const [x, y] = f(R + L * k / 5, 0); fine.addPath(disc(x, y, b * 2.4 * (1 - k / 7), b * .8, a + PI / 2)); }
+      if (kind === 'crown') { const x = e * .98; for (const s of [-1, -.5, 0, .5, 1]) cubic(fine, f, [x - L * .08, 0], [x, s * L * .04], [x + L * .03, s * L * .1], [x + L * .1, s * L * .13]); } });
+    return { out, fine };
+  }
+
+  const creatures = {
+    // a lattice ball inside a lattice ball
+    radiolarian(r, T) { const R = r.range(.15, .27), N = round(mix(110, 460, T.density)), n = r.pick([6, 8, 10, 12, 16, 20, 24, 32]), S = spines(r, n, R, min(.46 - R, r.range(.08, .3))), tilt = r.range(0, PI), ct = cos(tilt), st = sin(tilt), fat = r.range(.33, .47);
+      const lattice = (R, N) => { const p = new Path(), d = R * sqrt(4 * PI / N * 1.155); for (let i = 0; i < N; i++) { const z0 = 1 - (i + .5) / N * 2, q = sqrt(1 - z0 * z0), a = i * GOLD, x0 = q * cos(a), y = q * sin(a), z = z0 * ct - x0 * st, x = x0 * ct + z0 * st; if (z < .1) continue; p.addPath(disc(.5 + x * R, .5 + y * R, d * fat, d * fat * z, atan2(y, x) + PI / 2)); } return p; };
+      const outer = lattice(R, N), inner = lattice(R * .62, round(N * .45)), core = lattice(R * .3, 40), body = disc(.5, .5, R), b2 = disc(.5, .5, R * .62), b3 = disc(.5, .5, R * .3), web = new Path(), nets = r.chance(.45) ? r.int(1, 7) : 0, reach = .46 - R; for (let k = 1; k <= nets; k++) spun(n, (a, f) => { const e = R + reach * .62 * k / (nets + 1), w = TAU / n, sag = .82; web.moveTo(...f(e, 0)); web.quadraticCurveTo(...f(e * sag * cos(w / 2), e * sag * sin(w / 2)), ...f(e * cos(w), e * sin(w))); });
+      return (p, I) => { p.stroke(web, I.soft, I.w); p.fill(S.out, I.line); p.stroke(S.fine, I.line, I.w); p.fill(body, I.line); p.clip(outer, () => { p.fill(body, I.ground); p.fill(b2, I.soft); p.fill(inner, I.ground); p.clip(inner, () => { p.fill(b3, I.hot); p.fill(core, I.ground); }); }); p.stroke(outer, I.line, I.w * .5); }; },
+    // helmets, bells and lanterns
+    helmet(r, T) { const rooms = r.int(1, 4), rows = round(mix(13, 34, T.density)), hs = [...Array(rooms)].map((_, i) => r.range(.6, 1) * (1 + i * r.range(.1, .7))), sum = hs.reduce((a, b) => a + b), wide = r.range(.12, .24), H = r.range(.34, .52), y0 = .5 - H * .45, flare = r.range(0, .8), per = r.int(14, 34), feet = r.pick([0, 2, 3, 3, 4, 6, 9]), shape = t => { let a = 0, i = 0; while (i < rooms - 1 && t > (a + hs[i]) / sum) a += hs[i++]; const u = (t - a / sum) * sum / hs[i], z = mix(.35, 1, (i + 1) / rooms); return wide * z * (.45 + .55 * pow(sin(PI * clamp(u * .8 + .1)), .7)) * (1 + flare * t * t * .6) * min(1, sqrt(t * 7 + .02)); };
+      const side = s => [...Array(121)].map((_, i) => [.5 + s * shape(i / 120), y0 + H * i / 120]), body = poly([...side(-1), ...side(1).reverse()]), pores = new Path(), d = H / rows; for (let j = 0; j < rows; j++) { const t = (j + .5) / rows, q = shape(t), y = y0 + H * t; for (let i = 0; i < per; i++) { const a = ((i + (j % 2) * .5) / per) * PI - PI / 2, c = cos(a); if (c < .12) continue; pores.addPath(disc(.5 + q * sin(a), y + q * .1 * c, min(d * .47, PI * q / per * .43) * c, d * .4)); } }
+      const horn = poly([[.488, y0 + .01], [.5, y0 - r.range(.06, .22)], [.512, y0 + .01]]), legs = new Path(), yb = y0 + H, len = r.range(.08, .2), kick = r.range(-.4, 1.4); for (let i = 0; i < feet; i++) { const u = feet === 1 ? 0 : i / (feet - 1) * 2 - 1, x = .5 + u * shape(1) * .92, e = x + u * len * kick; legs.moveTo(x - .008, yb - .01); legs.quadraticCurveTo(x + u * len * .1, yb + len * .6, e, yb + len); legs.quadraticCurveTo(x + u * len * .25 + .012, yb + len * .5, x + .012, yb - .01); legs.closePath(); }
+      const belts = new Path(); let a = 0; for (const h of hs.slice(0, -1)) { a += h; const t = a / sum, q = shape(t), y = y0 + H * t; belts.moveTo(.5 - q, y); belts.quadraticCurveTo(.5, y + q * .2, .5 + q, y); } return (p, I) => { p.fill(legs, I.line); p.fill(horn, I.line); p.fill(body, I.line); p.clip(body, () => { p.fill(pores, I.pore); p.stroke(belts, I.line, I.w * 4); }); p.stroke(body, I.line, I.w * 2); }; },
+    // glass boxes
+    diatom(r, T) { const m = r.pick([2, 2, 3, 4, 5, 6, 8, 12]), e = r.range(2.1, 5), amp = m === 2 ? 0 : r.range(.02, .1), slim = m === 2 ? r.range(.28, .9) : 1, twist = r.chance(.3) ? r.range(.2, .6) : 0, R = .42, form = a => m === 2 ? R / pow(pow(abs(cos(a)), e) + pow(abs(sin(a)) / slim, e), 1 / e) : R * (1 - amp + amp * cos(m * a)), rings = round(mix(9, 24, T.density)), around = m * round(mix(7, 18, T.density)), pores = new Path(), ribs = new Path(), hole = r.range(.12, .4), sect = r.pick([1, 2, 2, 3]);
+      const shell = poly(polar(360, form)), rim = poly(polar(360, a => form(a) * .93)), eye = poly(polar(200, a => form(a) * hole)); for (let k = 0; k < rings; k++) { const s = mix(hole + .05, .89, (k + .5) / rings), gap = (.89 - hole) / rings; for (let i = 0; i < around; i++) { const a = (i + (k % 2) * .5) / around * TAU + twist * s, d = form(a) * s, z = min(gap * R * .42, TAU * d / around * .4); pores.addPath(disc(.5 + d * cos(a), .5 + d * sin(a), z * 1.05, z * .85, a)); } } const c = m * r.int(2, 8); for (let i = 0; i < c; i++) { const a = i / c * TAU; ribs.moveTo(.5 + form(a) * .93 * cos(a), .5 + form(a) * .93 * sin(a)); ribs.lineTo(.5 + form(a) * cos(a), .5 + form(a) * sin(a)); } const wedge = new Path(); const W = m === 2 ? 4 : m; for (let i = 0; i < W * sect; i++) if (i % 2) { const a = i / (W * sect) * TAU - PI / (W * sect), b = a + TAU / (W * sect); wedge.moveTo(.5, .5); wedge.lineTo(.5 + cos(a), .5 + sin(a)); wedge.lineTo(.5 + cos(b), .5 + sin(b)); wedge.closePath(); } const split = r.chance(.5);
+      return (p, I) => { p.fill(shell, I.soft); p.stroke(shell, I.line, I.w * 2.4); p.stroke(ribs, I.line, I.w * 1.6); p.fill(rim, I.ground); if (split) p.clip(rim, () => p.fill(wedge, I.wash)); p.fill(pores, I.line); p.stroke(rim, I.line, I.w * 1.5); p.fill(eye, I.hot); p.stroke(eye, I.line, I.w * 1.6); }; },
+    // the angle that never repeats
+    seedhead(r, T) { const N = round(mix(240, 900, T.density)), arm = r.pick([5, 8, 13, 21, 34]), R = .43, form = r.pick(['disc', 'scale', 'scale', 'kite', 'ring']), off = r.pick([0, 0, 0, r.range(-.004, .004)]), a = [new Path(), new Path(), new Path()], pw = r.range(.45, .62); for (let i = N; i > 0; i--) { const t = i / N, d = R * pow(t, pw), an = i * (GOLD + off), x = .5 + d * cos(an), y = .5 + d * sin(an), z = R / sqrt(N) * 1.55 * mix(.55, 1.15, t), c = cos(an), s = sin(an), q = form === 'disc' || form === 'ring' ? disc(x, y, z * .52) : form === 'kite' ? poly([[x - c * z * .6, y - s * z * .6], [x - s * z * .4, y + c * z * .4], [x + c * z * .8, y + s * z * .8], [x + s * z * .4, y - c * z * .4]]) : (() => { const g = new Path(), f = (u, v) => [x + (u * c - v * s) * z, y + (u * s + v * c) * z]; g.moveTo(...f(-.7, -.3)); g.bezierCurveTo(...f(0, -.8), ...f(.7, -.5), ...f(1.05, 0)); g.bezierCurveTo(...f(.7, .5), ...f(0, .8), ...f(-.7, .3)); g.closePath(); return g; })(); a[i % arm === 0 ? 2 : i % arm % 2].addPath(q); }
+      return (p, I) => { p.fill(a[0], form === 'ring' ? I.ground : I.wash); p.fill(a[1], I.soft); p.fill(a[2], I.hot); for (const q of a) p.stroke(q, I.line, I.w); }; },
+    // one rule, applied to itself
+    frond(r, T) { const curl = r.pick([0, 0, r.range(.6, 1.6), r.range(3, 6)]) * r.sign(), n = round(mix(16, 40, T.density)), S = [], len = .86, lean = r.range(.7, 1.25), size = r.range(.14, .32) * (abs(curl) > 2 ? .5 : 1), deep = r.chance(.6), peak = r.range(.55, 1.4); let x = .5, y = .95, a = -PI / 2; for (let i = 0; i <= 200; i++) { S.push([x, y, a]); const t = i / 200; a += curl * (abs(curl) > 2 ? pow(t, 1.6) * 3 : 1) / 200 * 1.2; const st = len / 200 * (abs(curl) > 2 ? 1.25 - t : 1); x += st * cos(a); y += st * sin(a); }
+      const xs = S.map(p => p[0]), ys = S.map(p => p[1]), mx = .5 - (min(...xs) + max(...xs)) / 2, my = .5 - (min(...ys) + max(...ys)) / 2; S.forEach(p => { p[0] += mx; p[1] += my; }); const stem = open(S.map(p => [p[0], p[1]])), leaves = [new Path(), new Path()], veins = new Path(); const leaf = (path, x, y, a, L, w) => { const c = cos(a), s = sin(a), f = (u, v) => [x + (u * c - v * s) * L, y + (u * s + v * c) * L]; path.moveTo(...f(0, 0)); path.bezierCurveTo(...f(.25, -w), ...f(.7, -w), ...f(1, 0)); path.bezierCurveTo(...f(.7, w * .8), ...f(.25, w * .8), ...f(0, 0)); path.closePath(); };
+      for (let i = 1; i <= n; i++) { const t = i / (n + 1), [px, py, pa] = S[round(mix(16, 199, t))], L = size * pow(sin(PI * pow(mix(.12, .97, t), peak)), .8); for (const s of [1, -1]) { const b = pa + s * lean * (1 - t * .35); if (deep) { const m = 11; veins.moveTo(px, py); veins.lineTo(px + L * cos(b), py + L * sin(b)); for (let k = 1; k <= m; k++) for (const z of [1, -1]) leaf(leaves[0], px + L * k / (m + 1) * cos(b), py + L * k / (m + 1) * sin(b), b + z * .95, L * .26 * (1.15 - k / m), .28); } else { leaf(leaves[s > 0 ? 0 : 1], px, py, b, L, .2); veins.moveTo(px, py); veins.lineTo(px + L * .92 * cos(b), py + L * .92 * sin(b)); } } }
+      return (p, I) => { p.fill(leaves[0], deep ? I.line : I.soft); p.fill(leaves[1], I.wash); if (!deep) { p.stroke(leaves[0], I.line, I.w); p.stroke(leaves[1], I.line, I.w); } p.stroke(veins, I.line, I.w * 1.2); p.stroke(stem, I.line, I.w * 4); }; },
+    // a fruit cut across
+    pod(r, T) { const n = r.pick([3, 4, 5, 6, 7, 9, 11]), R = r.range(.34, .44), amp = r.range(0, .09), wall = r.range(.05, .14), rows = r.int(2, 5), outline = k => poly(polar(300, a => R * k * (1 - amp + amp * cos(n * a)))), rooms = new Path(), seeds = new Path(), hearts = new Path(), rays = new Path(), gap = r.range(.06, .16), a0 = r.pick([0, PI / n]); spun(n, (a, f0) => { const c = cos(a0), s = sin(a0), f = (x, y) => f0(x * c - y * s, x * s + y * c), w = PI / n * (1 - gap), i0 = R * .16, o = R * (1 - wall * 1.7); rooms.moveTo(...f(i0, 0)); rooms.bezierCurveTo(...f(o * .5 * cos(w), -o * .5 * sin(w) * 1.3), ...f(o * cos(w), -o * sin(w)), ...f(o, 0)); rooms.bezierCurveTo(...f(o * cos(w), o * sin(w)), ...f(o * .5 * cos(w), o * .5 * sin(w) * 1.3), ...f(i0, 0)); rooms.closePath(); for (let j = 1; j <= rows; j++) { const d = mix(i0, o, j / (rows + .7)), m = max(1, round(j * 6 / n)), sp = w * .62; for (let i = 0; i < m; i++) { const b = m === 1 ? 0 : mix(-sp, sp, i / (m - 1)), [x, y] = f(d * cos(b), d * sin(b)), z = R * .06 * (1 + j * .12); seeds.addPath(disc(x, y, z * 1.5, z * .8, a + a0 + b)); hearts.addPath(disc(x, y, z * .7, z * .25, a + a0 + b)); } } }); const k = n * 12; for (let i = 0; i < k; i++) { const a = i / k * TAU, e = R * (1 - amp + amp * cos(n * a)); rays.moveTo(.5 + e * (1 - wall) * cos(a), .5 + e * (1 - wall) * sin(a)); rays.lineTo(.5 + e * cos(a), .5 + e * sin(a)); }
+      const o1 = outline(1), o2 = outline(1 - wall); return (p, I) => { p.fill(o1, I.soft); p.stroke(rays, I.line, I.w); p.fill(o2, I.wash); p.stroke(o1, I.line, I.w * 2.6); p.stroke(o2, I.line, I.w * 1.2); p.fill(rooms, I.ground); p.stroke(rooms, I.line, I.w * 1.6); p.fill(seeds, I.hot); p.stroke(seeds, I.line, I.w * 1.2); p.fill(hearts, I.line); }; },
+    umbel(r, T) { const n = r.int(7, 17), m = r.int(9, 21), y0 = .88, L = r.range(.4, .54), fan = r.range(1.1, 2.1), l2 = L * r.range(.22, .42), rays = new Path(), fine = new Path(), dots = new Path(), third = r.chance(.4); for (let i = 0; i < n; i++) { const u = i / (n - 1) * 2 - 1, a = -PI / 2 + u * fan / 2, e = L * (1 - .1 * u * u), x = .5 + e * cos(a), y = y0 - .06 + e * sin(a); rays.moveTo(.5, y0 - .06); rays.quadraticCurveTo(.5 + e * .5 * cos(a * .8 - PI / 2 * .2), y0 - .06 + e * .55 * sin(a), x, y); for (let j = 0; j < m; j++) { const v = j / (m - 1) * 2 - 1, b = a + v * 1.25, d = l2 * (1 - .12 * v * v), X = x + d * cos(b), Y = y + d * sin(b); fine.moveTo(x, y); fine.lineTo(X, Y); if (third) for (let k = -2; k <= 2; k++) { const g = b + k * .5; fine.moveTo(X, Y); fine.lineTo(X + l2 * .22 * cos(g), Y + l2 * .22 * sin(g)); dots.addPath(disc(X + l2 * .22 * cos(g), Y + l2 * .22 * sin(g), .0032)); } else dots.addPath(disc(X, Y, .0062)); } } const stem = open([[.5, y0 - .06], [.5, 1.1]]); return (p, I) => { p.stroke(stem, I.line, I.w * 6); p.stroke(rays, I.line, I.w * 2.2); p.stroke(fine, I.soft, I.w); p.fill(dots, I.hot); p.stroke(dots, I.line, I.w * .7); }; },
+    // ---- insects, but only the parts. Nobody should be able to tell what it was
+    // a limb opened up: levers, tendons, the hinge between them
+    joint(r, T) { const n = r.int(2, 4), segs = [], thick = r.range(.08, .15), taper = r.range(.55, .8), zig = r.sign(); let a = r.range(0, TAU), x = 0, y = 0, w = thick; for (let i = 0; i < n; i++) { const L = r.range(.3, .52), w1 = w * r.range(.62, .95); segs.push({ x, y, a, L, w0: w, w1 }); x += L * cos(a); y += L * sin(a); a += zig * (i % 2 ? -1 : 1) * r.range(.7, 2.1); w = w1 * taper; }
+      const X = [0, ...segs.map(s => s.x + s.L * cos(s.a))], Y = [0, ...segs.map(s => s.y + s.L * sin(s.a))], span = max(max(...X) - min(...X), max(...Y) - min(...Y)) + thick * 2, z = min(1.5, .92 / span), ox = .5 - z * (max(...X) + min(...X)) / 2, oy = .5 - z * (max(...Y) + min(...Y)) / 2; for (const s of segs) { s.x = ox + z * s.x; s.y = oy + z * s.y; s.L *= z; s.w0 *= z; s.w1 *= z; }
+      const skin = r.pick(['fibre', 'fibre', 'fibre', 'ring', 'stipple']), m = round(mix(16, 46, T.density)), hair = r.pick([0, 0, 1, 2]), hl = r.range(.02, .07), parts = segs.map((s, i) => { const f = (u, v) => [s.x + u * cos(s.a) - v * sin(s.a), s.y + u * sin(s.a) + v * cos(s.a)], wide = t => mix(s.w0, s.w1, t) * (.66 + .34 * pow(abs(2 * t - 1), 2.4)), side = k => [...Array(41)].map((_, j) => f(s.L * j / 40, k * wide(j / 40))), body = new Path(), pts = [...side(-1)], back = side(1).reverse(); pts.forEach((p, j) => j ? body.lineTo(...p) : body.moveTo(...p)); body.quadraticCurveTo(...f(s.L + s.w1 * .9, 0), ...back[0]); back.slice(1).forEach(p => body.lineTo(...p)); body.quadraticCurveTo(...f(-s.w0 * .8, 0), ...pts[0]); body.closePath();
+        const inner = new Path(), tendon = open([f(s.L * .04, 0), f(s.L * .97, 0)]), bristle = new Path(); if (skin === 'fibre') for (let j = 0; j < m; j++) for (const k of [-1, 1]) { const t = mix(.04, .74, j / (m - 1)), e = min(.97, t + .24); inner.moveTo(...f(s.L * t, k * wide(t) * .9)); inner.quadraticCurveTo(...f(s.L * (t + .13), k * wide(t) * .55), ...f(s.L * e, k * s.w1 * .05)); } if (skin === 'ring') for (let j = 1; j < m; j++) { const t = j / m; inner.moveTo(...f(s.L * t, -wide(t))); inner.quadraticCurveTo(...f(s.L * t + s.w0 * .42, 0), ...f(s.L * t, wide(t))); } if (skin === 'stipple') for (let j = 1; j < m; j++) for (let k = -4; k <= 4; k++) { const t = (j + (k & 1) * .5) / m, [u, v] = f(s.L * t, wide(t) * k / 4.6); inner.addPath(disc(u, v, .0012 + .0034 * abs(k) / 4)); }
+        for (let j = 0; j < m && hair; j++) for (const k of hair === 2 ? [-1, 1] : [i % 2 ? 1 : -1]) { const t = (j + .5) / m, h = hl * (j % 5 ? .55 : 1); bristle.moveTo(...f(s.L * t, k * wide(t))); bristle.quadraticCurveTo(...f(s.L * t + h * .3, k * (wide(t) + h * .6)), ...f(s.L * t + h * .9, k * (wide(t) + h))); }
+        const cap = []; for (let k = 5; k > 0; k--) cap.push(disc(s.x, s.y, s.w0 * (.5 + k * .115))); return { body, inner, tendon, bristle, cap, pin: disc(s.x, s.y, s.w0 * .3), hole: disc(s.x, s.y, s.w0 * .11) }; });
+      return (p, I) => { [...parts].reverse().forEach((q, k) => { p.stroke(q.bristle, I.line, I.w * 1.2); p.fill(q.body, k % 2 ? I.wash : I.shell); p.clip(q.body, () => skin === 'stipple' ? p.fill(q.inner, I.line) : p.stroke(q.inner, k % 2 ? I.line : I.line, I.w)); if (skin === 'fibre') p.stroke(q.tendon, I.hot, I.w * 5); p.stroke(q.body, I.line, I.w * 2.8); q.cap.forEach((c, j) => { p.fill(c, j % 2 ? I.shell : I.ground); p.stroke(c, I.line, I.w * 1.3); }); p.fill(q.pin, I.hot); p.stroke(q.pin, I.line, I.w * 1.6); p.fill(q.hole, I.line); }); }; },
+    // the business end, from the front
+    mouth(r, T) { const teeth = r.int(3, 11), bite = r.range(.02, .055), gape = r.range(.0, .07), jaw = new Path(), B = (a, b, c, d, t) => { const s = 1 - t; return [0, 1].map(k => s * s * s * a[k] + 3 * s * s * t * b[k] + 3 * s * t * t * c[k] + t * t * t * d[k]); }, reach = r.range(.72, .96), y1 = r.range(.66, .8), tip = [.5 + gape, y1], root = [.58, .3]; jaw.moveTo(...root); jaw.bezierCurveTo(reach, .26, reach, y1 - .04, ...tip); for (let i = 0; i <= teeth * 2; i++) { const t = i / (teeth * 2), [x, y] = B(tip, [.66, y1 - .08], [.68, .5], [.56 + gape, .38], t); jaw.lineTo(x - (i % 2 ? bite : 0) - .004, y - (i % 2 ? bite * .4 : 0)); } jaw.closePath(); const grain = new Path(), k = round(mix(9, 26, T.density)); for (let i = 1; i < k; i++) { const s = 1 - i / k * .78; grain.moveTo(root[0], root[1]); grain.bezierCurveTo(mix(.58, reach, s), mix(.36, .26, s), mix(.6, reach, s), mix(.6, y1 - .04, s), ...tip); }
+      const comb = new Path(), cm = round(mix(18, 60, T.density)), sweep = r.range(.4, 1.3); for (let i = 0; i < cm; i++) { const t = i / (cm - 1), a = mix(.1, .1 + sweep * 1.6, t), l = (.3) + .16 * sin(PI * t); comb.moveTo(.62, .5); comb.quadraticCurveTo(.62 + l * .5 * cos(a - .35), .5 + l * .5 * sin(a - .35), .62 + l * cos(a), .5 + l * sin(a)); }
+      const feeler = [], fs = r.int(4, 8); let fx = .64, fy = .62, fa = r.range(-.2, .9), fw = .036; for (let i = 0; i < fs; i++) { const L = fw * 2.15; feeler.push(disc(fx + L * .5 * cos(fa), fy + L * .5 * sin(fa), L * .58, fw * .62, fa)); fx += L * cos(fa); fy += L * sin(fa); fa += .3; fw *= .92; }
+      const lip = new Path(), lobes = r.pick([1, 2, 3, 4]), lw = r.range(.12, .2), folds = new Path(); lip.moveTo(.5 - lw, .13); lip.lineTo(.5 + lw, .13); lip.bezierCurveTo(.5 + lw * 1.3, .2, .5 + lw * 1.2, .3, .5 + lw * .9, .33); for (let i = 0; i < lobes; i++) { const a = .5 + lw * .9 * (1 - 2 * i / lobes), b = .5 + lw * .9 * (1 - 2 * (i + 1) / lobes); lip.quadraticCurveTo((a + b) / 2, .33 + .09 / sqrt(lobes) + .02, b, .33); } lip.bezierCurveTo(.5 - lw * 1.2, .3, .5 - lw * 1.3, .2, .5 - lw, .13); lip.closePath(); const ln = r.int(9, 27); for (let i = 1; i < ln; i++) { const u = i / ln * 2 - 1; folds.moveTo(.5 + u * lw, .12); folds.quadraticCurveTo(.5 + u * lw * 1.35, .24, .5 + u * lw * .8, .42); }
+      const chin = [], cn = r.int(4, 11); for (let i = cn; i > 0; i--) { const s = i / cn; chin.push(disc(.5, .84, .2 * s, .13 * s)); } const hairs = new Path(); for (let i = 0; i < 40; i++) { const t = i / 39, a = mix(-.3, PI + .3, t), x = .5 + .2 * cos(a), y = .84 + .13 * sin(a); hairs.moveTo(x, y); hairs.lineTo(x + .05 * cos(a), y + .05 * sin(a)); }
+      return (p, I) => { const half = () => { p.stroke(comb, I.line, I.w * 1.2); feeler.forEach(q => { p.fill(q, I.shell); p.stroke(q, I.line, I.w * 1.8); }); }, bitey = () => { p.fill(jaw, I.soft); p.clip(jaw, () => p.stroke(grain, I.line, I.w)); p.stroke(jaw, I.line, I.w * 2.8); }; half(); p.move(mirror, half); p.stroke(hairs, I.line, I.w); chin.forEach((q, i) => { p.fill(q, i % 2 ? I.wash : I.shell); p.stroke(q, I.line, I.w * 1.2); }); bitey(); p.move(mirror, bitey); p.fill(lip, I.hot); p.clip(lip, () => p.stroke(folds, I.line, I.w)); p.stroke(lip, I.line, I.w * 2.8); }; },
+    // six thousand windows
+    facets(r, T) { const n = round(mix(13, 34, T.density)), R = .43, flat = r.range(.62, 1), tilt = r.range(-.8, .8), c = cos(tilt), s = sin(tilt), on = (x, y) => { const d = hypot(x, y), k = d > 1 ? 1 / d : sin(d * PI / 2) / (d || 1), X = x * k * R, Y = y * k * R * flat; return [.5 + X * c - Y * s, .5 + X * s + Y * c]; }, u = 1 / n, fills = [new Path(), new Path(), new Path()], spots = new Path(), kind = r.pick(['bands', 'bands', 'ripple', 'plain', 'spot']), q = r.range(4, 13), qx = r.range(-.5, .5), qy = r.range(-.5, .5), gap = r.range(.84, .97); for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const x = (i + (j & 1) * .5) * u * 2, y = j * u * 1.7321; if (hypot(x, y) > .985) continue; const h = [...Array(6)].map((_, k) => on(x + u * 1.1547 * gap * sin(k * PI / 3), y + u * 1.1547 * gap * cos(k * PI / 3))), v = kind === 'bands' ? sin(y * q + x * 2) : kind === 'ripple' ? sin(hypot(x - qx, y - qy) * q * 1.6) : kind === 'spot' ? .5 - hypot(x - qx, y - qy) * 1.8 : -1; fills[v > .35 ? 2 : v > -.2 ? 1 : 0].addPath(poly(h)); const [a, b] = on(x, y); spots.addPath(disc(a, b, u * R * .3 * sqrt(max(.05, 1 - x * x - y * y)))); }
+      const rim = k => poly(polar(200, () => 0).map((_, i) => { const a = i / 200 * TAU, X = R * k * cos(a), Y = R * k * flat * sin(a); return [.5 + X * c - Y * s, .5 + X * s + Y * c]; })), rims = [1.13, 1.09, 1.05, 1.01].map(rim), lash = new Path(), ln = round(mix(50, 150, T.density)), ll = r.range(.03, .12); for (let i = 0; i < ln; i++) { const a = i / ln * TAU, f = k => { const X = R * k * cos(a), Y = R * k * flat * sin(a); return [.5 + X * c - Y * s, .5 + X * s + Y * c]; }; lash.moveTo(...f(1.13)); lash.lineTo(...f(1.13 + ll * (i % 4 ? .6 : 1.5))); } const pips = r.chance(.5); return (p, I) => { p.stroke(lash, I.line, I.w * 1.2); rims.forEach((q, i) => { p.fill(q, i % 2 ? I.ground : I.line); }); p.fill(rims[3], I.line); p.fill(fills[0], I.shell === I.line ? I.wash : I.shell); p.fill(fills[1], I.soft); p.fill(fills[2], I.hot); if (pips) p.fill(spots, I.line); }; },
+    // plates that open like a hand of cards
+    antenna(r, T) { const n = r.int(4, 15), spread = r.range(.6, 2.6), L = r.range(.4, .56), w = r.range(.1, .26), bx = .32, by = .72, a0 = -PI / 4 - spread / 2, lines = round(mix(5, 17, T.density)), blades = [...Array(n)].map((_, i) => { const a = a0 + spread * i / (n - 1), c = cos(a), s = sin(a), l = L * (1 - .3 * pow(abs(i / (n - 1) * 2 - 1), 2)), f = (u, v) => [bx + (u * c - v * s) * l, by + (u * s + v * c) * l], q = new Path(), g = new Path(); q.moveTo(...f(0, 0)); q.bezierCurveTo(...f(.3, -w), ...f(.8, -w * 1.7), ...f(1, -w * .5)); q.bezierCurveTo(...f(1.09, w * .2), ...f(.9, w * .8), ...f(.7, w * .6)); q.quadraticCurveTo(...f(.3, w * .5), ...f(0, 0)); q.closePath(); for (let k = 1; k < lines; k++) { const t = k / lines * 2 - 1; g.moveTo(...f(0, 0)); g.bezierCurveTo(...f(.3, t * w * .7), ...f(.7, t * w), ...f(1.05, t * w * .9 - w * .2)); } return [q, g]; }), stalk = [], m = r.int(4, 10); let x = bx, y = by, a = PI * .78, z = .034; for (let i = 0; i < m; i++) { x += z * 1.25 * cos(a); y += z * 1.25 * sin(a); stalk.push(disc(x, y, z * .8, z * (i % 2 ? .55 : .72), a)); a += -.12; z *= i > m - 3 ? 1.35 : .98; }
+      return (p, I) => { stalk.reverse().forEach((q, i) => { p.fill(q, i % 2 ? I.soft : I.shell); p.stroke(q, I.line, I.w * 2); }); blades.forEach(([q, g], i) => { p.fill(q, [I.shell, I.wash, I.shell, I.soft][i % 4]); p.clip(q, () => p.stroke(g, I.line, I.w)); p.stroke(q, I.line, I.w * 2.2); }); p.fill(disc(bx, by, .026), I.hot); p.stroke(disc(bx, by, .026), I.line, I.w * 2); }; },
+    // a foot, for holding on to glass
+    foot(r, T) { const n = r.int(3, 6), brush = round(mix(16, 54, T.density)), pads = [], hairs = new Path(), W = r.range(.1, .17); let y = -.02; for (let i = 0; i < n; i++) { const w = W * (1 - i * .09), h = w * .95, q = new Path(), g = new Path(); q.moveTo(.5 - w * .42, y); q.bezierCurveTo(.5 - w * .6, y + h * .3, .5 - w * 1.25, y + h * .7, .5 - w, y + h * 1.18); q.quadraticCurveTo(.5 - w * .5, y + h * 1.35, .5, y + h * .86); q.quadraticCurveTo(.5 + w * .5, y + h * 1.35, .5 + w, y + h * 1.18); q.bezierCurveTo(.5 + w * 1.25, y + h * .7, .5 + w * .6, y + h * .3, .5 + w * .42, y); q.closePath(); for (let k = 1; k < 13; k++) { const u = k / 6.5 - 1; g.moveTo(.5 + u * w * .35, y); g.bezierCurveTo(.5 + u * w * .6, y + h * .4, .5 + u * w, y + h * .7, .5 + u * w * .95, y + h * 1.3); } for (let k = 0; k < brush; k++) for (const s of [1, -1]) { const t = k / (brush - 1), X = .5 + s * w * mix(.72, 1.02, t), Y = y + h * mix(.35, 1.2, t); hairs.moveTo(X, Y); hairs.quadraticCurveTo(X + s * w * .4, Y + .01, X + s * w * mix(.35, .72, t), Y + w * mix(.12, .5, t)); } pads.push([q, g]); y += h * .92; }
+      const last = new Path(), hook = new Path(), curl = r.range(.6, 1.3), Y = y + .2, size = r.range(.17, .27); last.moveTo(.475, y); last.bezierCurveTo(.47, y + .08, .455, y + .14, .45, Y); last.quadraticCurveTo(.5, Y + .04, .55, Y); last.bezierCurveTo(.545, y + .14, .53, y + .08, .525, y); last.closePath(); hook.moveTo(.515, Y - .01); hook.bezierCurveTo(.5 + size, Y - .04, .5 + size * 1.45, Y + size * .4, .5 + size * curl, Y + size * .95); hook.bezierCurveTo(.5 + size * 1.02, Y + size * .4, .5 + size * .7, Y + size * .22, .505, Y + size * .2); hook.closePath(); const teeth = new Path(); for (let k = 1; k < 9; k++) { const t = k / 9; teeth.moveTo(.5 + size * .95 * t, Y + size * (.2 + .2 * t * t)); teeth.lineTo(.5 + size * (.95 * t - .04), Y + size * (.36 + .2 * t * t)); } const sole = [1, .8, .6, .4].map(k => disc(.5, Y + size * .34, .06 * k, size * .32 * k));
+      const dy = .5 - (Y + size * .95) / 2; return (p, I) => p.move([1, 0, 0, 1, 0, dy], () => { p.stroke(hairs, I.line, I.w); const h = () => { p.stroke(teeth, I.line, I.w * 1.6); p.fill(hook, I.hot); p.stroke(hook, I.line, I.w * 2.4); }; h(); p.move(mirror, h); sole.forEach((q, i) => { p.fill(q, i % 2 ? I.soft : I.shell); p.stroke(q, I.line, I.w * 1.4); }); p.fill(last, I.shell); p.stroke(last, I.line, I.w * 2.4); [...pads].reverse().forEach(([q, g], i) => { p.fill(q, i % 2 ? I.wash : I.shell); p.clip(q, () => p.stroke(g, I.line, I.w)); p.stroke(q, I.line, I.w * 2.6); }); }); },
+    // where the air goes in
+    spiracle(r, T) { const n = r.pick([24, 32, 40, 56, 72]), sq = r.range(.45, .85), turn = r.pick([0, PI / 2, r.range(0, PI)]), c = cos(turn), s = sin(turn), f = (k, a) => { const X = .44 * k * cos(a), Y = .44 * k * sq * sin(a); return [.5 + X * c - Y * s, .5 + X * s + Y * c]; }, oval = k => poly([...Array(180)].map((_, i) => f(k, i / 180 * TAU))), rows = r.int(2, 5), bricks = new Path(), i0 = r.range(.56, .7), slit = r.range(.05, .22); for (let j = 0; j < rows; j++) { const a = mix(i0 + .05, 1, j / rows), b = mix(i0 + .05, 1, (j + .86) / rows), m = round(n * (.8 + j * .25)); for (let i = 0; i < m; i++) { const u = (i + (j % 2) * .5 + .07) / m * TAU, v = (i + (j % 2) * .5 + .93) / m * TAU; bricks.addPath(poly([f(a, u), f(a, (u + v) / 2), f(a, v), f(b, v), f(b, (u + v) / 2), f(b, u)])); } }
+      const trees = new Path(), twigs = new Path(), deep = r.range(.3, .8); for (let i = 0; i < n; i++) { const a = i / n * TAU, l = i % 2 ? deep : deep * .72, at = (t, d) => f(i0 * (1 - t * l), a + d); trees.moveTo(...at(0, 0)); trees.lineTo(...at(.55, 0)); for (const z of [-1, 1]) { const w = TAU / n * .42; twigs.moveTo(...at(.3, 0)); twigs.quadraticCurveTo(...at(.5, z * w * .7), ...at(.72, z * w)); twigs.moveTo(...at(.55, 0)); twigs.quadraticCurveTo(...at(.75, z * w * .5), ...at(1, z * w * .8)); } } const o1 = oval(1.04), o2 = oval(i0 + .03), o3 = oval(i0), core = oval(i0 * slit); return (p, I) => { p.fill(o1, I.line); p.fill(bricks, I.shell === I.line ? I.wash : I.shell); p.fill(o2, I.hot); p.fill(o3, I.ground); p.stroke(trees, I.line, I.w * 3); p.stroke(twigs, I.line, I.w * 1.3); p.fill(core, I.hot); p.stroke(o3, I.line, I.w * 2); }; },
+    // what a wing, a leaf or a wasp's nest is made of
+    cells(r, T) { const N = round(mix(70, 260, T.density)), pts = [], grade = r.range(0, 1.6), a = r.range(0, TAU), wing = r.chance(.6); for (let i = 0; i < N * 6 && pts.length < N; i++) { const c = [r.range(-.05, 1.05), r.range(-.05, 1.05)], t = clamp((c[0] - .5) * cos(a) + (c[1] - .5) * sin(a) + .5), gap = .72 / sqrt(N) * (1 + grade * (t - .35)); if (pts.every(([x, y]) => hypot(x - c[0], y - c[1]) > gap)) pts.push(c); } const V = cells(pts, [[-.1, -.1], [1.1, -.1], [1.1, 1.1], [-.1, 1.1]]), k = r.range(.72, .93), all = new Path(), some = new Path(), pips = new Path(), rings = new Path(), every = r.int(5, 13); V.forEach(([q, x, y], i) => { soften(i % every ? all : some, q, x, y, k); soften(rings, q, x, y, k * .72); pips.addPath(disc(x, y, .16 / sqrt(N))); }); const big = new Path(); if (wing) { const n = r.int(4, 8), ox = r.pick([-.1, 1.1]), oy = r.range(-.1, 1.1); for (let i = 0; i < n; i++) { const b = mix(-.7, .7, i / (n - 1)) + (ox < 0 ? 0 : PI); big.moveTo(ox, oy); big.quadraticCurveTo(ox + .6 * cos(b * .8), oy + .6 * sin(b * .5), ox + 1.6 * cos(b), oy + 1.6 * sin(b)); } } const nest = r.chance(.4), dot = r.chance(.5), net = ALL();
+      return (p, I) => { p.fill(net, I.line); p.fill(all, I.ground); p.fill(some, I.hot); if (nest) p.stroke(rings, I.line, I.w); if (dot) p.fill(pips, I.line); p.stroke(big, I.line, I.w * 6); }; },
+  };
+
+  // Spiro, further along the evolutionary path: one curve becoming another, but grown, not drawn.
+  function shell(r, T, c, R) {
+    const n = r.int(2, 9), m = r.chance(.5) ? n : n + r.pick([1, 2, 3]), rows = round(mix(11, 26, T.density)), per = n * round(mix(30, 78, T.density) / n), a1 = r.range(.04, .3), tw = r.range(-1.3, 1.3), heart = r.range(.1, .3), fat = r.range(.3, .47), fold = r.chance(.4) ? r.range(.1, .35) : 0, L = lens(r, T, c), at = (s, a) => { const d = R * mix(heart, 1, pow(s, .85)) * (1 + a1 * smooth(min(1, s * 2)) * mix(cos(n * a), cos(m * a), s)) / (1 + a1), t = a + tw * s + fold * sin(s * PI * 2); return L(d * cos(t), d * sin(t)); };
+    const holes = new Path(), hot = new Path(), lines = [], body = trace(600, t => at(1, t * TAU)), eye = trace(300, t => at(0, t * TAU)), hs = r.pick([0, n, 3]); for (let j = 0; j < rows; j++) { const s = (j + .5) / rows; for (let i = 0; i < per; i++) { const a = (i + (j % 2) * .5) / per * TAU, [x, y] = at(s, a), [u, v] = at(s, a + PI / per), [p, q] = at(s + .5 / rows, a), w = hypot(u - x, v - y), h = hypot(p - x, q - y); (hs && i % hs === 0 && j % 2 ? hot : holes).addPath(disc(x, y, w * 2 * fat, h * 2 * fat, atan2(v - y, u - x))); } }
+    const S = new Path(), fine = new Path(), k = n * r.pick([1, 2, 3, 4]), reach = r.range(.12, .5) * R, thick = R * PI / k * r.range(.08, .3); for (let i = 0; i < k; i++) { const a = i / k * TAU, [x, y] = at(1, a), [u, v] = at(.96, a), d = atan2(y - v, x - u), l = reach * (i % 2 ? .6 : 1), e = [x + l * cos(d), y + l * sin(d)]; S.addPath(poly([[x - thick * sin(d), y + thick * cos(d)], e, [x + thick * sin(d), y - thick * cos(d)]])); for (let q = 1; q < 6; q++) { const g = [x + l * q / 6 * cos(d), y + l * q / 6 * sin(d)], z = l * .2 * (1 - q / 7); for (const s of [1, -1]) { fine.moveTo(...g); fine.lineTo(g[0] + z * cos(d + s * .9), g[1] + z * sin(d + s * .9)); } } }
+    const halo = []; const H = r.chance(.5) ? round(mix(14, 40, T.density)) : 0; for (let i = 1; i <= H; i++) { const s = 1 + i / H * reach / R * 1.5; halo.push(trace(700, t => at(s, t * TAU + (s - 1) * .8))); } return { holes, hot, body, eye, S, fine, halo: join(...halo) };
+  }
+
+  styles.specimen = (r, T) => {
+    const { steps, add, part } = stack('Stock'), h = r.pick([1, 1, 2, 2]), o = 3 - h, D = r.pick(['dark', 'dark', 'dark', 'paper', 'paper', 'paper', 'mid']), I0 = D === 'dark' ? { ground: 0, line: -1, soft: r.pick([o, 3]), wash: r.pick([1, 2, 0]), hot: r.pick([h, h, 3]), shell: r.pick([4, 0, 3]), shade: 0, pore: 0 } : D === 'paper' ? { ground: -1, line: 0, soft: r.pick([3, o, 4]), wash: r.pick([4, -1]), hot: h, shell: r.pick([-1, 4, 3]), shade: 0, pore: -1 } : { ground: o, line: r.pick([0, -1]), soft: r.pick([4, h]), wash: 4, hot: h, shell: r.pick([-1, 4]), shade: 0, pore: o };
+    if (I0.line === I0.shell) I0.shell = 0; const names = Object.keys(creatures), odds = ['radiolarian', 'radiolarian', 'helmet', 'helmet', 'diatom', 'diatom', 'seedhead', 'frond', 'pod', 'umbel', 'cells', 'cells', 'joint', 'joint', 'joint', 'mouth', 'mouth', 'facets', 'facets', 'antenna', 'antenna', 'foot', 'spiracle', 'spiracle'], kind = r.pick(odds), W = mix(.0017, .001, T.density), show = (name, d, [x, y, s, turn = 0]) => { const a = s * cos(turn), b = s * sin(turn); part(name); add(p => p.move([a, b, -b, a, x - (a - b) * .5, y - (a + b) * .5], () => d(p, { ...I0, w: W / pow(s, .7) }))); }, title = kind[0].toUpperCase() + kind.slice(1), one = creatures[kind](r, T);
+    add(p => p.flood(I0.ground)); if (kind === 'cells') { show('Cells', one, [.5, .5, 1]); return steps; }
+    if (kind === 'mouth') { const s = r.range(1.7, 3.1), x = r.range(.5, .78), y = r.range(.3, .78); show('Mouth', one, [.5 - (x - .5) * s, .5 - (y - .5) * s, s]); return steps; } // never the whole face
+    const lay = r.pick(['one', 'one', 'one', 'one', 'plate', 'drawer', 'pair']); if (lay === 'one') show(title, one, [.5, .5, r.range(1, 1.9), r.pick([0, 0, 0, PI, r.range(-.6, .6)])]);
+    if (lay === 'pair') { const x = r.range(.2, .32), s = r.range(.7, .95); show(title, one, [x, .5, s]); show(title, one, [1 - x, .5, s, PI]); }
+    if (lay === 'drawer') { const n = r.int(3, 6); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) show(title, one, [(i + .5) / n, (j + .5) / n, .96 / n, 0]); }
+    if (lay === 'plate') { const near = names.filter(n => n !== 'cells' && n !== 'mouth' && n !== kind), a = creatures[r.pick(near)](r, T), b = creatures[r.pick(near)](r, T), y = r.range(.17, .24), s = r.range(.3, .42); for (const x of [.17, .83]) { show('Upper pair', a, [x, y, s]); show('Lower pair', b, [x, 1 - y, s]); } show(title, one, [.5, .5, r.range(.66, .82)]); }
+    return steps;
+  };
+
+
+  // ---- how close to stand. Most pictures are better as a detail or a pattern than as a scene.
+  const VIEWS = { vista: [.22, .5, .28], plate: [.4, .38, .22], chart: [.36, .42, .22], spiro: [.42, .42, .16], specimen: [.26, .5, .24], freakout: [.6, .22, .18] };
+  function busy(steps, palette, side, r) { // of a dozen places to look, the one with most going on
+    const n = 96, d = print({ steps, palette, finish: 'flat', slip: Array(6).fill([0, 0]), salt: 1 }, n).data, E = new Float32Array(n * n); for (let y = 0; y < n - 1; y++) for (let x = 0; x < n - 1; x++) { const k = (y * n + x) * 4; E[y * n + x] = min(120, abs(d[k] - d[k + 4]) + abs(d[k + 1] - d[k + 5])) + min(120, abs(d[k] - d[k + n * 4]) + abs(d[k + 1] - d[k + n * 4 + 1])); }
+    let best = null, top = -1; const w = max(3, round(side * n)); for (let i = 0; i < 12; i++) { const x = r.f() * (1 - side), y = r.f() * (1 - side), X = floor(x * n), Y = floor(y * n); let s = 0; for (let b = Y; b < min(n, Y + w); b++) for (let a = X; a < min(n, X + w); a++) s += E[b * n + a]; if (s > top) { top = s; best = [x, y]; } } return best;
+  }
+  function look(steps, style, palette, r) {
+    const [whole, near] = VIEWS[style], v = r.f(), all = p => steps.forEach(f => f(p)); if (v < whole) return steps;
+    if (v < whole + near) { const side = 1 / r.pick([2.2, 3, 3, 4.2, 6, 9]), [x, y] = busy(steps, palette, side, r), z = 1 / side, t = r.pick([0, 0, 0, 1]), M = t ? [0, z, -z, 0, z * (y + side), -z * x] : [z, 0, 0, z, -z * x, -z * y]; return steps.map(f => { const g = p => p.move(M, () => f(p)); g.part = f.part; return g; }); }
+    const side = 1 / r.pick([1, 1.6, 2.4, 3.4, 5]), [x, y] = side === 1 ? [0, 0] : busy(steps, palette, side, r), n = r.pick([2, 3, 3, 4, 4, 5, 6]), rule = r.pick(['mirror', 'mirror', 'mirror', 'spin', 'spin', 'spin', 'half']), c = 1 / n, places = [], odd = r.int(0, n * n - 1), z = 1 / side;
+    const turn = (a, X, Y) => a === 0 ? [c, 0, 0, c, X, Y] : a === 1 ? [0, c, -c, 0, X + c, Y] : a === 2 ? [-c, 0, 0, -c, X + c, Y + c] : [0, -c, c, 0, X, Y + c];
+    for (let j = 0; j < n; j++) for (let i = rule === 'half' ? -1 : 0; i < n; i++) { const X = i * c + (rule === 'half' && j % 2 ? c / 2 : 0), Y = j * c; places.push(rule === 'mirror' ? [i % 2 ? -c : c, 0, 0, j % 2 ? -c : c, X + (i % 2 ? c : 0), Y + (j % 2 ? c : 0)] : turn(rule === 'spin' ? (i % 2 ? j % 2 ? 2 : 1 : j % 2 ? 3 : 0) : rule === 'lost' && j * n + i === odd ? 1 : 0, X, Y)); }
+    const f = p => p.tile(c, places, q => q.move([z, 0, 0, z, -z * x, -z * y], () => steps.forEach(g => g(q)))); f.part = 'Repeat'; return [f];
+  }
+
+  // ---- plan and print
+  const STYLES = ['plate', 'chart', 'specimen', 'vista', 'spiro', 'freakout'];
+  // What a picture is made from. `traits` run 0 to 1 and come from the seed for now; a sound
+  // file can supply them instead without the styles knowing the difference.
+  function settle({ seed, style, palette }) { // the seed decides whatever was left open. Relatives keep the style; one in five changes its colors
+    const { root, alts } = family(seed), r = stream(root, 'plan'), a = r.pick(['plate', 'plate', 'plate', 'chart', 'chart', 'chart', 'chart', 'specimen', 'specimen', 'specimen', 'specimen', 'vista', 'vista', 'spiro', 'spiro', 'spiro', 'freakout']), inks = q => q.pick(q.chance(.78) ? DRY : Object.keys(PALETTES).slice(DRY.length)); let b = inks(r), trail = root;
+    for (const n of alts) { trail += ' alt ' + n; const q = stream(trail.replace(/ alt /g, ' kin '), 'inks'); if (q.chance(.2)) b = inks(q); } return { seed, style: styles[style] ? style : a, palette: PALETTES[palette] ? palette : b };
+  }
+  function plan({ seed, style, palette, traits = {}, finish = 'print' }) {
+    ({ style, palette } = settle({ seed, style, palette })); const t = stream(seed, 'traits'), T = {};
+    for (const k of ['energy', 'density', 'weight']) { const v = t.f(); T[k] = clamp(traits[k] ?? v); }
+    let steps = styles[style](stream(seed, style), T); const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); const mixed = stream(seed, 'mixed').chance(.36); if (mixed) steps = cross(steps, style, seed, T); if (ac.chance(mixed ? .16 : style === 'vista' ? .22 : .42)) steps = overlay(steps, ac); steps = look(steps, style, settle({ seed }).palette, stream(seed, 'view')); // always judged in the seed's own colors, so a new palette never moves the crop
+    if (frame < .1) { const m = fr.range(.035, .06), q = join(rect(-1, -1, 3, 3)); q.roundRect(m, m, 1 - 2 * m, 1 - 2 * m, 0); const f = p => p.fill(q, -1, false, 'evenodd'); f.part = 'Frame'; steps.push(f); }
+    const pr = stream(seed, 'press'), slip = [...Array(6)].map((_, i) => { const a = pr.range(0, TAU), d = i ? pr.range(.0002, .0011) : 0; return [cos(a) * d, sin(a) * d]; });
+    return { seed, style, palette, finish: FINISHES.includes(finish) ? finish : 'print', traits: T, steps, slip, salt: floor(pr.f() * 1e9) };
+  }
+
+  // Finishes are pixels only. An SVG has no use for them.
+  //   print: grain and a slight misfit. flat: neither. copier: a copy of a copy.
+  //   coarse: one screen of very large dots. edges: only the places where something changes.
+  const FINISHES = ['print', 'flat', 'copier', 'coarse', 'edges'];
+
+  // Prints one tile of a picture that is `size` pixels square.
+  function print(plan, size, x0 = 0, y0 = 0, w = size, h = size) {
+    const kind = plan.finish, loose = kind === 'print' || kind === 'copier' ? 1 : 0, m = Math.ceil(size * (kind === 'coarse' ? .034 : .003)) + 2, W = w + 2 * m, H = h + 2 * m, ctx = [0, 1].map(() => { const x = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }); x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.setTransform(size, 0, 0, size, m - x0, m - y0); return x; });
+    const p = pen(...ctx, { W, H, x0: x0 - m, y0: y0 - m, S: size }); for (const s of plan.steps) s(p);
+    const src = ctx.map(x => x.getImageData(0, 0, W, H).data), out = new ImageData(w, h), o = out.data, [paper, ...inks] = PALETTES[plan.palette].map(rgb);
+    const run = inks.map((c, i) => ({ i, c })).reverse().map(({ i, c }) => { // light inks first, key last
+      const dx = plan.slip[i][0] * size * loose, dy = plan.slip[i][1] * size * loose, ix = floor(dx), iy = floor(dy), fx = dx - ix, fy = dy - iy;
+      return { d: src[i < 3 ? 0 : 1], ch: i % 3 + ((iy * W + ix) * 4), c, a: (1 - fx) * (1 - fy) / 255, b: fx * (1 - fy) / 255, e: (1 - fx) * fy / 255, f: fx * fy / 255 };
+    });
+    // Grain is laid in the unit square too, so it does not shrink when the picture grows.
+    const N = 1300, hash = (x, y, s) => { let v = Math.imul(x, 374761393) + Math.imul(y, 668265263) + s | 0; v = Math.imul(v ^ v >>> 13, 1274126177); return ((v ^ v >>> 16) >>> 0) / 4294967296; };
+    const fleck = (x, y, gx, gy) => { const u = (x + x0 + .5) / size * N - gx - .35 - .3 * hash(gx, gy, 5), v = (y + y0 + .5) / size * N - gy - .35 - .3 * hash(gx, gy, 9); return .3 * clamp((.36 - sqrt(u * u + v * v)) * size / N + .5); }; // a round pinhole in the ink
+    const R4 = W * 4, noise = (u, v, f, s) => { const X = u * f, Y = v * f, i = floor(X), j = floor(Y), a = smooth(X - i), b = smooth(Y - j); return mix(mix(hash(i, j, s), hash(i + 1, j, s), a), mix(hash(i, j + 1, s), hash(i + 1, j + 1, s), a), b); }, S = plan.salt;
+    if (kind === 'coarse' || kind === 'edges') { // read the picture, then draw a different one from it
+      const lum = new Float32Array(W * H), tone = inks.map(c => (c[0] * .3 + c[1] * .59 + c[2] * .11) / 255), pale = (paper[0] * .3 + paper[1] * .59 + paper[2] * .11) / 255; for (let k = 0; k < lum.length; k++) { let L = pale; for (let i = inks.length - 1; i >= 0; i--) { const v = src[i < 3 ? 0 : 1][k * 4 + i % 3] / 255; if (v) L += v * (tone[i] - L); } lum[k] = L; }
+      const key = inks[0], cell = [52, 64, 40][S % 3], a = [.262, .785, 1.309][(S >> 3) % 3], ca = cos(a), sa = sin(a), px = size / cell, seen = new Map(), t = max(1, size * .0012), dark = tone[0], span = pale - dark || 1;
+      const at = (x, y) => lum[clamp(round(y), 0, H - 1) * W + clamp(round(x), 0, W - 1)], dot = (i, j) => { const id = i * 9973 + j; let v = seen.get(id); if (v !== undefined) return v; const u = (i + .5) * px, w2 = (j + .5) * px, X = u * ca - w2 * sa - x0 + m, Y = u * sa + w2 * ca - y0 + m; v = 0; for (const [p, q] of [[0, 0], [.28, 0], [-.28, 0], [0, .28], [0, -.28]]) v += at(X + p * px, Y + q * px); v = sqrt(clamp((pale - v / 5) / span * 1.05)) * .72 * px; seen.set(id, v); return v; };
+      for (let y = 0, q = 0; y < h; y++) for (let x = 0; x < w; x++, q += 4) { let v = 0;
+        if (kind === 'coarse') { const X = x + x0, Y = y + y0, u = (X * ca + Y * sa) / px, z = (Y * ca - X * sa) / px, i = floor(u), j = floor(z); for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) v = max(v, clamp(dot(i + b, j + c) - hypot(u - i - b - .5, z - j - c - .5) * px + .5)); }
+        else { const X = x + m, Y = y + m, g = hypot(at(X + t, Y) - at(X - t, Y), at(X, Y + t) - at(X, Y - t)); v = clamp((g - .05) * 9); }
+        for (let c = 0; c < 3; c++) o[q + c] = paper[c] + (key[c] - paper[c]) * v; o[q + 3] = 255; }
+      return out;
+    }
+    for (let y = 0, q = 0; y < h; y++) { const V = (y + y0) / size, gy = (y + y0) / size * N | 0, cy = (y + y0) / size * 90, ry = cy | 0, ty = smooth(cy - ry);
+      for (let x = 0; x < w; x++, q += 4) {
+        const k = ((y + m) * W + x + m) * 4, gx = (x + x0) / size * N | 0, cx = (x + x0) / size * 90, rx = cx | 0, tx = smooth(cx - rx);
+        const g = hash((x + x0) / size * 3000 | 0, (y + y0) / size * 3000 | 0, plan.salt), pin = hash(gx, gy, plan.salt + 1), cloud = mix(mix(hash(rx, ry, plan.salt), hash(rx + 1, ry, plan.salt), tx), mix(hash(rx, ry + 1, plan.salt), hash(rx + 1, ry + 1, plan.salt), tx), ty);
+        let hold = 1 - .035 * cloud - g * .05 - (pin > .994 - .012 * cloud ? fleck(x, y, gx, gy) : 0); // how much ink the paper took
+        if (kind === 'flat') hold = 1;
+        let R = paper[0], G = paper[1], B = paper[2];
+        for (const l of run) { const d = l.d, n = k + l.ch; let v = d[n] * l.a + d[n + 4] * l.b + d[n + R4] * l.e + d[n + R4 + 4] * l.f; if (v < .004) continue; v *= hold; const c = l.c, t = .28, u = 1 - t; R += v * (c[0] * (u + t * R / 255) - R); G += v * (c[1] * (u + t * G / 255) - G); B += v * (c[2] * (u + t * B / 255) - B); }
+        if (kind === 'copier') { const u = (x + x0) / size, L = (R * .3 + G * .59 + B * .11) / 255, streak = noise(u, 0, 240, S) > .86 ? .16 : 0, z = clamp((L - .5 + (noise(u, V, 5, S) - .5) * .22) * 3 + .5 + (g - .5) * .75 + streak - (pin > .9965 ? .8 : 0)); R = 26 + z * 214; G = 25 + z * 212; B = 28 + z * 202; }
+        o[q] = R + .5; o[q + 1] = G + .5; o[q + 2] = B + .5; o[q + 3] = 255;
+      } }
+    return out;
+  }
+
+  // ---- vectors. While an SVG is being made, every path is a Tracer: a normal path that also remembers what it was told.
+  class Tracer extends Path2D {
+    log = []; at = [0, 0]; from = [0, 0];
+    moveTo(x, y) { super.moveTo(x, y); this.log.push(['M', x, y]); this.at = this.from = [x, y]; }
+    lineTo(x, y) { super.lineTo(x, y); this.log.push([this.log.length ? 'L' : 'M', x, y]); this.at = [x, y]; }
+    bezierCurveTo(...a) { super.bezierCurveTo(...a); this.log.push(['C', ...a]); this.at = a.slice(4); }
+    quadraticCurveTo(a, b, x, y) { super.quadraticCurveTo(a, b, x, y); const [u, v] = this.at; this.log.push(['C', u + (a - u) * 2 / 3, v + (b - v) * 2 / 3, x + (a - x) * 2 / 3, y + (b - y) * 2 / 3, x, y]); this.at = [x, y]; }
+    closePath() { super.closePath(); this.log.push(['Z']); this.at = this.from; }
+    rect(x, y, w, h) { super.rect(x, y, w, h); this.log.push(['M', x, y], ['L', x + w, y], ['L', x + w, y + h], ['L', x, y + h], ['Z']); this.at = this.from = [x, y]; }
+    roundRect(x, y, w, h, r) { super.roundRect(x, y, w, h, r); r = min(r, abs(w) / 2, abs(h) / 2); this.log.push(['M', x + r, y]); this.#turn(x + w - r, y + r, r, r, 0, -PI / 2, 0); this.#turn(x + w - r, y + h - r, r, r, 0, 0, PI / 2); this.#turn(x + r, y + h - r, r, r, 0, PI / 2, PI); this.#turn(x + r, y + r, r, r, 0, PI, PI * 1.5); this.log.push(['Z']); }
+    arc(x, y, r, a, b, back) { super.arc(x, y, r, a, b, back); if (!back && abs(b - a) >= TAU - 1e-9) { const l = this.log.at(-1); if (l && l[0] === 'M') this.log.pop(); this.log.push(['O', x, y, r]); this.at = this.from = [x + r * cos(a), y + r * sin(a)]; } else this.#turn(x, y, r, r, 0, a, b, back); }
+    ellipse(x, y, r, q, t, a, b, back) { super.ellipse(x, y, r, q, t, a, b, back); if (r === q && abs(b - a) >= TAU - 1e-9) this.log.push(['O', x, y, r]); else { this.#turn(x, y, r, q, t, a, b, back); if (abs(b - a) >= TAU - 1e-9) this.log.push(['Z']); } }
+    #turn(x, y, r, q, t, a, b, back) { // arcs become cubics, which survive any transform
+      if (back) { while (b > a) b -= TAU; if (a - b > TAU) b = a - TAU; } else { while (b < a) b += TAU; if (b - a > TAU) b = a + TAU; }
+      const n = max(1, Math.ceil(abs(b - a) / (PI / 2) - 1e-9)), d = (b - a) / n, k = 4 / 3 * Math.tan(d / 4), ct = cos(t), st = sin(t), P = (u, v) => [x + u * r * ct - v * q * st, y + u * r * st + v * q * ct], p0 = P(cos(a), sin(a));
+      this.log.push([this.log.length && this.log.at(-1)[0] !== 'Z' && this.log.at(-1)[0] !== 'O' ? 'L' : 'M', ...p0]);
+      for (let i = 0; i < n; i++) { const u = a + d * i, v = u + d; this.log.push(['C', ...P(cos(u) - k * sin(u), sin(u) + k * cos(u)), ...P(cos(v) + k * sin(v), sin(v) - k * cos(v)), ...P(cos(v), sin(v))]); }
+      this.at = P(cos(b), sin(b));
+    }
+    addPath(p, m) { super.addPath(p, m); if (!p.log) return; if (!m) { for (const o of p.log) this.log.push(o); return; }
+      const even = abs(m.a * m.a + m.b * m.b - m.c * m.c - m.d * m.d) < 1e-9 && abs(m.a * m.c + m.b * m.d) < 1e-9, f = (x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
+      for (const o of p.log) { if (o[0] === 'O') { if (even) this.log.push(['O', ...f(o[1], o[2]), o[3] * hypot(m.a, m.b)]); else { const t = new Tracer(); t.#turn(o[1], o[2], o[3], o[3], 0, 0, TAU); t.log.push(['Z']); this.addPath(t, m); } continue; } const q = [o[0]]; for (let i = 1; i < o.length; i += 2) q.push(...f(o[i], o[i + 1])); this.log.push(q); } }
+  }
+
+  // A long run of short straight steps is really a curve. Fit the fewest cubics that stay within tol of it.
+  function curves(P, tol, out) {
+    const n = P.length, dir = (a, b) => { const x = b[0] - a[0], y = b[1] - a[1], l = hypot(x, y) || 1; return [x / l, y / l]; }, loop = hypot(P[0][0] - P[n - 1][0], P[0][1] - P[n - 1][1]) < tol;
+    const fit = (i, j, t1, t2) => {
+      const A = P[i], B = P[j]; if (j - i < 2) { out.push(['L', ...B]); return; }
+      const u = [0]; for (let k = i + 1; k <= j; k++) u.push(u[k - i - 1] + hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1])); const len = u[j - i] || 1;
+      let a = 0, b = 0, d = 0, x = 0, y = 0; for (let k = i; k <= j; k++) { const t = u[k - i] / len, s = 1 - t, b0 = s * s * s, b1 = 3 * s * s * t, b2 = 3 * s * t * t, b3 = t * t * t, ax = t1[0] * b1, ay = t1[1] * b1, bx = t2[0] * b2, by = t2[1] * b2, rx = P[k][0] - A[0] * (b0 + b1) - B[0] * (b2 + b3), ry = P[k][1] - A[1] * (b0 + b1) - B[1] * (b2 + b3); a += ax * ax + ay * ay; b += ax * bx + ay * by; d += bx * bx + by * by; x += ax * rx + ay * ry; y += bx * rx + by * ry; }
+      const det = a * d - b * b; let h1 = det ? (x * d - y * b) / det : 0, h2 = det ? (a * y - b * x) / det : 0; if (!(h1 > len * .01 && h1 < len) || !(h2 > len * .01 && h2 < len)) h1 = h2 = len / 3;
+      const c1 = [A[0] + t1[0] * h1, A[1] + t1[1] * h1], c2 = [B[0] + t2[0] * h2, B[1] + t2[1] * h2]; let worst = 0, at = i + j >> 1;
+      for (let k = i + 1; k < j; k++) { const t = u[k - i] / len, s = 1 - t, X = s * s * s * A[0] + 3 * s * s * t * c1[0] + 3 * s * t * t * c2[0] + t * t * t * B[0], Y = s * s * s * A[1] + 3 * s * s * t * c1[1] + 3 * s * t * t * c2[1] + t * t * t * B[1], e = hypot(X - P[k][0], Y - P[k][1]); if (e > worst) { worst = e; at = k; } }
+      if (worst <= tol) { out.push(['C', ...c1, ...c2, ...B]); return; }
+      const m = dir(P[at - 1], P[at + 1]); fit(i, at, t1, [-m[0], -m[1]]); fit(at, j, m, t2);
+    };
+    const bend = (a, b, c) => { const p = dir(a, b), q = dir(b, c); return p[0] * q[0] + p[1] * q[1] < .86; }, stops = [0]; for (let i = 1; i < n - 1; i++) if (bend(P[i - 1], P[i], P[i + 1])) stops.push(i); stops.push(n - 1);
+    const round = loop && !bend(P[n - 2], P[0], P[1]) ? dir(P[n - 2], P[1]) : null;
+    for (let s = 0; s < stops.length - 1; s++) { const i = stops[s], j = stops[s + 1], t2 = j === n - 1 && round ? round : dir(P[j - 1], P[j]); fit(i, j, i === 0 && round ? round : dir(P[i], P[i + 1]), [-t2[0], -t2[1]]); }
+  }
+
+  const SHEET = 3000; // an SVG has no pixels, but editors like a number
+  function written(path) {
+    const ops = []; let run = null; const end = () => { if (!run) return; if (run.length > 24) curves(run, .00006, ops); else run.slice(1).forEach(p => ops.push(['L', ...p])); run = null; };
+    let last = [0, 0]; for (const o of path.log) { if (o[0] === 'L') { const p = [o[1], o[2]]; if (hypot(p[0] - last[0], p[1] - last[1]) > 1e-7) (run ||= [last]).push(p); last = p; } else { end(); ops.push(o); if (o[0] !== 'Z') last = o.slice(-2); } } end();
+    let s = '', X = 0, Y = 0, sx = 0, sy = 0; const q = v => round(v * SHEET * 20), w = v => { const t = String(v / 20); return t.replace(/^(-?)0\./, '$1.'); }, put = (c, ...v) => { s += c + v.map((n, i) => { const t = w(n); return i && t[0] !== '-' ? ' ' + t : t; }).join(''); };
+    for (const o of ops) {
+      if (o[0] === 'M') { X = sx = q(o[1]); Y = sy = q(o[2]); put('M', X, Y); }
+      else if (o[0] === 'L') { const x = q(o[1]), y = q(o[2]); if (x === X && y === Y) continue; put('l', x - X, y - Y); X = x; Y = y; }
+      else if (o[0] === 'C') { const v = o.slice(1).map(q); put('c', v[0] - X, v[1] - Y, v[2] - X, v[3] - Y, v[4] - X, v[5] - Y); X = v[4]; Y = v[5]; }
+      else if (o[0] === 'O') { const r = max(1, q(o[3])); put('M', q(o[1]) + r, q(o[2])); s += `a${w(r)} ${w(r)} 0 1 1${w(-2 * r).replace(/^(?!-)/, ' ')} 0a${w(r)} ${w(r)} 0 1 1 ${w(2 * r)} 0z`; }
+      else { s += 'z'; X = sx; Y = sy; }
+    }
+    return s;
+  }
+
+  // The outline of everywhere h > 0, as closed loops.
+  function outline(h, N, lo, step, down = lo) {
+    const next = new Int32Array(2 * N * N).fill(-1), px = new Float32Array(2 * N * N), py = new Float32Array(2 * N * N);
+    const cut = (i, j, v) => { const a = j * N + i, b = v ? a + N : a + 1, id = 2 * a + v, t = h[a] / (h[a] - h[b]); px[id] = lo + (i + (v ? 0 : t)) * step; py[id] = down + (j + (v ? t : 0)) * step; return id; };
+    for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const a = j * N + i, k = (h[a] > 0) | (h[a + 1] > 0) << 1 | (h[a + N + 1] > 0) << 2 | (h[a + N] > 0) << 3; if (!k || k === 15) continue;
+      const T = () => cut(i, j, 0), R = () => cut(i + 1, j, 1), B = () => cut(i, j + 1, 0), L = () => cut(i, j, 1), go = (p, q) => { next[p] = q; };
+      switch (k) { case 1: go(T(), L()); break; case 2: go(R(), T()); break; case 3: go(R(), L()); break; case 4: go(B(), R()); break; case 6: go(B(), T()); break; case 7: go(B(), L()); break; case 8: go(L(), B()); break; case 9: go(T(), B()); break; case 11: go(R(), B()); break; case 12: go(L(), R()); break; case 13: go(T(), R()); break; case 14: go(L(), T()); break; case 5: go(T(), L()); go(B(), R()); break; case 10: go(R(), T()); go(L(), B()); break; } }
+    const p = new Tracer(); for (let s = 0; s < next.length; s++) if (next[s] >= 0) { let i = s, n = 0; p.moveTo(px[s], py[s]); while (next[i] >= 0) { const t = next[i]; next[i] = -1; i = t; p.lineTo(px[i], py[i]); n++; } p.closePath(); }
+    return p;
+  }
+
+  function svg(spec) {
+    Path = Tracer; let paint = null;
+    try {
+      const P = plan({ ...spec, finish: 'flat' }), hex = PALETTES[P.palette], ink = i => paint ? paint(i) : hex[i + 1], defs = [], layers = []; let out = [], held = [], ids = 0, deep = 0, lift = null, recolor = null, ctm = new DOMMatrix(), plain = true; const cut = new Map();
+      const n3 = v => +(v * SHEET).toFixed(2), settleDown = () => { held.sort((a, b) => b[0] - a[0]).forEach(h => out.push(h[1])); held = []; }; // overprinted inks go down light first, as on the press
+      const lay = (i, over, tag) => { if (over) held.push([i, tag]); else { settleDown(); out.push(tag); } };
+      const wrap = (open, go, shut = '</g>') => { settleDown(); const up = out; out = []; go(); settleDown(); const inside = out; out = up; if (inside.length) out.push(open, ...inside, shut); };
+      const tint = (i, base) => { if (paint || base === undefined || base < 0 || i <= base) return ink(i); const a = rgb(ink(base)), b = rgb(ink(i)); return '#' + a.map((v, k) => round(v * (.72 + .28 * b[k] / 255)).toString(16).padStart(2, '0')).join(''); };
+      const p = {
+        fill: (path, i, over, rule, base) => { const d = written(path); if (d) lay(i, over, `<path fill="${tint(i, base)}"${rule === 'evenodd' ? ' fill-rule="evenodd"' : ''} d="${d}"/>`); },
+        stroke: (path, i, w, over, cap) => { const d = written(path); if (d) lay(i, over, `<path fill="none" stroke="${ink(i)}" stroke-width="${n3(w)}" stroke-linejoin="round"${cap ? ` stroke-linecap="${cap}"` : ''} d="${d}"/>`); },
+        flood: i => lay(i, false, deep ? `<rect x="${-12 * SHEET}" y="${-12 * SHEET}" width="${25 * SHEET}" height="${25 * SHEET}" fill="${ink(i)}"/>` : `<rect width="${SHEET}" height="${SHEET}" fill="${ink(i)}"/>`),
+        clip: (path, go, rule) => { const id = 'clip' + ++ids; defs.push(`<clipPath id="${id}"><path${rule === 'evenodd' ? ' clip-rule="evenodd"' : ''} d="${written(path)}"/></clipPath>`); wrap(`<g clip-path="url(#${id})">`, go); },
+        move: (m, go) => { const was = ctm; ctm = ctm.multiply(new DOMMatrix(m)); deep++; wrap(`<g transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(4)).join(' ')})">`, go); deep--; ctm = was; },
+        layer: (m, ground, ink, clip, go, through) => { // ground fills stay, so shapes keep their holes
+          const as = i => ink === undefined || ink === 'solid' || i === ground ? i : ink, q = { ...p, flood: i => { if (ink === 'solid' || i !== ground) p.flood(as(i)); }, fill: (path, i, over, rule, base) => p.fill(path, as(i), over, rule, ink === undefined || ink === 'solid' ? base : undefined), stroke: (path, i, w, over, cap) => p.stroke(path, as(i), w, over, cap), clip: (path, g2, rule) => p.clip(path, g2, rule), field: (f, inks) => { if (ink !== 'solid') lift = ground; recolor = as; try { p.field(f, inks); } finally { lift = null; recolor = null; } } }; 
+          // White where a drawing is, black where it is only its own ground. The shapes stay whole underneath; release the mask to get them back.
+          const masked = (g, draw, body) => {
+            let shapes = cut.get(draw); if (!shapes) { settleDown(); const was = paint, up = out; out = []; paint = i => i === g ? '#000' : '#fff'; plain = true; deep++; draw(p); settleDown(); deep--; const made = out; out = up; paint = was; shapes = 'cut' + ++ids; defs.push(`<g id="${shapes}">${made.join('')}</g>`); if (plain) cut.set(draw, shapes); }
+            const back = ctm.inverse(), see = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => back.transformPoint({ x, y })), xs = see.map(q => q.x), ys = see.map(q => q.y), x = min(...xs), y = min(...ys), w = max(...xs) - x, h = max(...ys) - y, id = 'mask' + ++ids; // no bigger than the page: editors turn masks into pixels
+            defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${n3(x - w * .01)}" y="${n3(y - h * .01)}" width="${n3(w * 1.02)}" height="${n3(h * 1.02)}"><use href="#${shapes}" xlink:href="#${shapes}"/></mask>`); wrap(`<g mask="url(#${id})">`, body); };
+          if (through) masked(through.ground, through.go, () => p.move(m, () => go(q))); else if (ink === 'solid') p.move(m, () => go(q)); else p.move(m, () => masked(ground, go, () => go(q))); },
+        tile: (cell, places, go) => { const id = 'cell' + ++ids; const was = ctm; ctm = new DOMMatrix(); deep++; wrap('<g>', () => go(p)); deep--; ctm = was; const inside = out.pop(); let k = out.length; const body = [inside]; while (k > 0) { const l = out.pop(); body.unshift(l); k--; if (l === '<g>') break; } defs.push(`<clipPath id="${id}c"><rect width="${SHEET}" height="${SHEET}"/></clipPath>`, `<g id="${id}" clip-path="url(#${id}c)">${body.join('')}</g>`); for (const m of places) out.push(`<use href="#${id}" xlink:href="#${id}" transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(5)).join(' ')})"/>`); },
+        field(f, inks) { plain = false; // a traced picture only covers what this view shows, so its mask cannot be shared
+          // one shape for each ink, each tucked a little under the next so no gaps show
+          const back = ctm.inverse(), see = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => back.transformPoint({ x, y })), xs = see.map(q => q.x), ys = see.map(q => q.y), wide = max(max(...xs) - min(...xs), max(...ys) - min(...ys)), N = 1100, lo = min(...xs) - wide * .012, down = min(...ys) - wide * .012, step = wide * 1.024 / (N - 1), // only as much of the plane as the page shows
+            v = new Float32Array(N * N), h = new Float32Array(N * N), n = inks.length; for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) v[k++] = f(lo + i * step, down + j * step);
+          if (recolor) inks = inks.map(recolor); if (lift === null || inks[0] !== lift) p.flood(inks[0]); for (let c = 1; c < n; c++) { const half = c < n - 1 ? .75 : .5; for (let k = 0; k < h.length; k++) { const x = k % N, y = k / N | 0; if (!x || !y || x === N - 1 || y === N - 1) { h[k] = -.01; continue; } let d = v[k] - c - half; d -= n * round(d / n); h[k] = half - abs(d) || 1e-7; } p.fill(outline(h, N, lo, step, down), inks[c], false, 'evenodd'); }
+        },
+      };
+      const seen = {}; let name = null; const close = () => { settleDown(); if (out.length) { seen[name] = (seen[name] || 0) + 1; const label = seen[name] > 1 ? `${name} ${seen[name]}` : name; layers.push(`<g id="${label.replace(/ /g, '_')}" inkscape:groupmode="layer" inkscape:label="${label}">\n${out.join('\n')}\n</g>`); } out = []; };
+      name = 'Paper'; p.flood(-1); for (const s of P.steps) { const part = s.part || 'Art'; if (part !== name) { close(); name = part; } s(p); } close();
+      const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 ${SHEET} ${SHEET}" width="${SHEET}" height="${SHEET}">\n<title>${esc(P.seed)}</title>\n<desc>quadrat ${VERSION} | seed: ${esc(P.seed)} | style: ${P.style} | palette: ${P.palette}</desc>\n${defs.length ? `<defs>\n${defs.join('\n')}\n</defs>\n` : ''}${layers.join('\n')}\n</svg>\n`;
+    } finally { Path = Path2D; }
+  }
+
+  // Project names: half hardware, half humanities. Variety comes from structure and from
+  // broken and invented words, not only from the lists. No name opens with an article,
+  // and none has punctuation: letters, figures and spaces only.
+  const list = t => t.trim().split(/\s+/).map(w => w.replace(/_/g, ' '));
+  const words = {
+    lore: list(`elegy palinode lacuna marginalia antiphon caesura threnody apocrypha penumbra litany aubade nocturne codex chiasmus sibyl lethe orpheus icarus cassandra ovid sappho heraclitus lucretius zeno boethius hecate charon tiresias antigone vesper canticle eclogue georgic stanza enjambment palimpsest colophon incunabula anaphora aporia catharsis hamartia hubris peripety anagnorisis strophe epode dithyramb villanelle sestina madrigal requiem compline matins lauds psalter breviary gloss exegesis hermeneut syllogism enthymeme zeugma litotes synecdoche metonym ellipsis errata addendum ibid proem envoi cento pastoral idyll satyr daphne ariadne philoctetes lysistrata persephone hesperus ultima_thule arcadia elysium golgotha babel nineveh carthage ilium ithaca tartarus parnassus helicon plotinus hypatia abelard petrarch cavafy mimesis tenebrae pieta triptych grisaille sfumato contrapposto pentimento cartouche frieze memento vanitas`),
+    part: list(`manifold gasket flange intake culvert bulkhead stator busbar plenum sluice gantry baffle truss weir condenser damper coupling shim trunnion gimbal spillway caisson penstock armature solenoid grommet ferrule spandrel purlin lintel corbel pylon revetment cofferdam sump scupper downcomer riser header lateral bypass interlock relay shunt rheostat thermocouple transducer waveguide klystron magnetron cavity collimator dewar cryostat autoclave retort crucible hopper chute conveyor windlass capstan bollard fairlead turnbuckle clevis detent escapement governor flywheel crankcase journal bearing bushing sleeve collar yoke cradle pedestal plinth footing pile raft membrane diaphragm bellows impeller diffuser scrubber separator settling_tank standpipe hydrant louver soffit fascia parapet expansion_joint cold_joint formwork rebar tendon anchorage`),
+    state: list(`lateral inverted sealed dry cold blind deferred shunted nominal passive redundant annealed slack floating cantilevered prestressed ungrounded isolated bypassed quiescent decoupled derated throttled purged drained evacuated oblique transverse axial skewed truncated folded nested mirrored offset countersunk recessed submerged buried exposed unlined uncured cured scored split tapered stepped staggered interrupted intermittent continuous reversible irreversible provisional interim residual latent ambient tacit surplus orphaned mothballed demobilized unclaimed`),
+    mood: list(`halcyon vespertine lachrymal orphic pelagic crepuscular numinous saturnine mercurial elegiac sublunary inchoate ineffable antediluvian penitent contrite apostate heretical canonical pastoral bucolic stygian lapidary sibylline delphic hermetic gnostic platonic eleatic stoic ascetic cloistered votive funerary ossuary nuptial filial prodigal quixotic faustian byzantine hibernal estival autumnal diurnal somnolent insomniac amnesiac aphasic glossolalic oracular plaintive wistful rueful unrequited unsent posthumous anonymous attributed pseudonymous untranslated`),
+    stuff: list(`salt brine tallow graphite ozone mercury pumice gypsum bitumen lampblack vellum beeswax camphor amber bakelite selenium cinnabar antimony bismuth borax alum lye quicklime slag clinker ash soot silt loess marl basalt obsidian mica talc chalk ochre verdigris shellac pitch resin rosin paraffin naphtha ether helium argon xenon tritium deuterium heavy_water static fog dew rime hoarfrost smoke echo hum dusk`),
+    note: list(`by_others to_remain not_used load_bearing left_hand unwitnessed see_note typical do_not_scale approximate field_verify no_return in_situ as_built as_found not_in_contract not_shown hold spare dead_end void match_existing abandon_in_place remove_and_salvage for_reference_only superseded reissued withdrawn pending_grief out_of_true true_north no_drawing other_side_similar opposite_hand protect_in_place existing refused at_rest under_protest beyond unattended for_the_duration`),
+    order: list(`abandon_in_place do_not_energize verify_in_field hold_for_instruction return_to_sender leave_as_is do_not_open_from_this_side no_further_action seal_and_forget burn_after_grouting not_for_construction this_side_up use_no_hooks no_step stand_clear remain_on_station keep_dry keep_frozen expect_delays void_if_removed lift_here cut_along_line break_glass wait_for_tone await_further_silence cease_and_annotate observe_from_a_distance do_not_look_directly nothing_follows end_of_section intentionally_left_blank all_dimensions_approximate no_equivalent accept_no_substitute as_directed_by_no_one continue_until_told_otherwise do_not_repair replace_in_kind repeat_as_necessary allow_to_settle permit_no_echo maintain_vacuum maintain_dignity fail_closed fail_open fail_beautifully normally_open normally_closed dead_slow stop_all_engines bury_the_drawings refer_to_missing_sheet consult_the_original assume_nothing`),
+    act: list(`seal vent bury drain invert ground isolate purge anneal decommission annotate evacuate disregard withhold reissue suspend salvage return dismantle unseal calibrate mourn forgive translate exhume requisition embalm silence number unname`),
+    when: list(`in_place by_hand before_dusk on_arrival in_transit without_comment in_triplicate if_found when_dry at_low_tide after_use under_load from_memory pending_review against_advice until_further_notice in_sequence before_reading as_required with_regret`),
+    head: list(`noct litho palim thermo hydro crypto psycho umbra pneuma hiero chrono myco sono helio seleno necro oneiro mnemo lachry vesper aero cata meta para peri iso hypo hyper endo exo xeno auto theo logo melo patho somni luci ferro magneto pyro cryo baro tele omni nihil`),
+    tail: list(`stat clave drome phage graph lith scope trope sonde gyre valve duct flux phone gram meter tron cline sphere thane plex type mance pause stasis crat pyre glyph nome dyne cyte vane lux morph taph`),
+  };
+  function randomSeed() {
+    const pick = a => a[Math.floor(Math.random() * a.length)], p = k => pick(words[k]), L = () => pick([...'BCDFGHJKLMNPRTVX']), n = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+    const coin = () => { const a = p('head'), b = p('tail'); return a.at(-1) === b[0] ? a + b.slice(1) : /[^aeiour]$/.test(a) && /^[^aeiouy]/.test(b) ? a + 'o' + b : a + b; };
+    const clip = w => { w = w.replace(/ .*/, ''); const m = w.match(/^[^aeiou]*[aeiou]+[^aeiou]{1,2}/); return m && m[0].length > 3 ? m[0] : w.slice(0, 4); };
+    const forms = [
+      () => `${p('mood')} ${p('part')}`, () => `${p('lore')} ${p('part')}`, () => `${p('state')} ${p('lore')}`, () => `${p('part')} ${p('mood')}`, () => `${p('lore')} ${p('note')}`, () => `${p('part')} ${p('note')}`,
+      () => `${coin()} ${p('part')}`, () => `${coin()} ${p('note')}`, () => `${p('state')} ${coin()}`, () => `${p('mood')} ${coin()}`, () => `${p('lore')} ${p('stuff')}`, () => `${coin()} ${p('stuff')}`,
+      () => `${p('stuff')} ${p('part')} ${p('state')}`, () => `${p('mood')} ${p('stuff')} ${p('part')}`, () => `${clip(p('lore'))} ${p('part')}`, () => `${clip(p('part'))} ${clip(p('lore'))} ${p('part')}`, () => `${clip(p('mood'))} ${coin()}`,
+      () => `${p('lore')} ${p('part')} rev ${L()}`, () => `${p('part')} ${L()} ${p('lore')}`, () => `${coin()} type ${L()}`, () => `${L()}${L()} ${p('lore')}`, () => `${p('part')} ${p('lore')}`, () => `${p('lore')} ${p('note')}`];
+    for (;;) {
+      const roll = Math.random(); let v = roll < .025 ? p('order') : roll < .085 ? `${p('act')} ${p(Math.random() < .5 ? 'lore' : 'part')} ${p('when')}` : pick(forms)(); if (roll < .085) { if (v.length <= 38) return v; continue; } // an order takes no number
+      if (v.length > 34 || new Set(v.match(/[a-z]{3,}/g)).size < v.match(/[a-z]{3,}/g).length) continue;
+      if (Math.random() < .1) v += pick([() => ` ${n(11, 989)}`, () => ` ${n(2, 9)}`, () => ` mk ${n(2, 9)}`, () => ` ${L()}${n(2, 99)}`, () => ` ${n(2, 48)}${L()}`])();
+      return v;
+    }
+  }
+
+  return { VERSION, STYLES, PALETTES, FINISHES, settle, plan, print, svg, randomSeed };
+})();
+</script>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id), PREVIEW = 1200, TILE = 750;
+  const view = $('view'), ctx = view.getContext('2d'), trail = [];
+  let now = null, palette = 'seed', cards = [], past = [], turn = 0, parent = null, origin = '', mode = 'one'; // mode: one, grid or tray
+
+  // ---- each core prints tiles; every worker rebuilds the picture from its seed
+  const code = $('engine').textContent + `
+    let key = '', P; onmessage = e => { const { n, spec, size, x, y, w, h } = e.data, k = JSON.stringify(spec);
+      try { if (k !== key) { P = Quadrat.plan(spec); key = k; } const img = Quadrat.print(P, size, x, y, w, h); postMessage({ n, img }, [img.data.buffer]); } catch (err) { postMessage({ n, error: String(err) }); } };`;
+  let crew = [], queue = [], count = 0; const waiting = new Map();
+  try { const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); for (let i = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)); i > 0; i--) { const w = new Worker(url); w.onmessage = e => { w.busy = false; settle(e.data); hand(); }; w.onerror = () => { crew = []; const left = [...waiting.values()]; queue = left.map(v => v.job); hand(); }; crew.push(w); } } catch { crew = []; }
+  function settle({ n, img, error }) { const v = waiting.get(n); if (!v) return; waiting.delete(n); error ? v.no(new Error(error)) : v.ok(img); }
+  function hand() {
+    if (crew.length) { for (const w of crew) if (!w.busy && queue.length) { w.busy = true; w.postMessage(queue.shift()); } return; }
+    const j = queue.shift(); if (j) setTimeout(() => { try { settle({ n: j.n, img: Quadrat.print(Quadrat.plan(j.spec), j.size, j.x, j.y, j.w, j.h) }); } catch (e) { settle({ n: j.n, error: String(e) }); } hand(); }); // no workers: one core does it all
+  }
+  const tile = (spec, size, x, y, w, h) => new Promise((ok, no) => { const job = { n: ++count, spec, size, x, y, w, h }; waiting.set(job.n, { ok, no, job }); queue.push(job); hand(); });
+  function drop() { for (const j of queue) waiting.delete(j.n); queue = []; } // forget work nobody is waiting for
+  async function render(spec, size, c, step, on = () => {}, live = () => true) {
+    spec = { ...spec, finish: $('finish').value };
+    const jobs = []; let k = 0; for (let y = 0; y < size; y += step) for (let x = 0; x < size; x += step) jobs.push(tile(spec, size, x, y, Math.min(step, size - x), Math.min(step, size - y)).then(img => { if (live()) { c.putImageData(img, x, y); on(++k / jobs.length); } }));
+    await Promise.all(jobs);
+  }
+
+  // ---- what is asked for: a seed, and anything the seed is not allowed to decide.
+  // A later version can add `traits` measured from a sound file here.
+  const recipe = seed => ({ seed, style: $('style').value, palette });
+  const progress = v => { $('bar').style.width = v < 1 ? v * 100 + '%' : 0; };
+  let busy = false, stop = false;
+
+  // ---- winners. A star keeps the look it was given for, whatever the menus say later.
+  const KEY = 'quadrat-winners', OLD = 'covers-winners', same = (a, b) => a.seed.toLowerCase() === b.seed.toLowerCase() && a.style === b.style && a.palette === b.palette, clean = a => (Array.isArray(a) ? a : []).filter(w => w && typeof w.seed === 'string' && w.seed && Quadrat.STYLES.includes(w.style) && Quadrat.PALETTES[w.palette]);
+  const load = () => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD))); } catch { return []; } };
+  let winners = load();
+  const starred = spec => { const w = Quadrat.settle(spec); return winners.some(v => same(v, w)); };
+  function star(spec) { const w = Quadrat.settle(spec), on = !starred(w); winners = on ? [...winners, w] : winners.filter(v => !same(v, w)); keep(); return on; }
+  function keep() { try { localStorage.setItem(KEY, JSON.stringify(winners)); } catch {} dress(); }
+  addEventListener('storage', e => { if (e.key === KEY) { winners = load(); dress(); } });
+
+  // Puts the controls in step with what is on show.
+  function dress() {
+    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; $('sheet').className = mode; $('count-box').hidden = mode !== 'grid'; $('copy').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
+    $('grid').setAttribute('aria-pressed', mode === 'grid'); $('winners').setAttribute('aria-pressed', mode === 'tray'); $('tally').textContent = winners.length; $('star').setAttribute('aria-pressed', !!now && starred(now));
+    $('save').disabled = !busy && (mode === 'grid' || mode === 'tray' && !winners.length); $('copy').disabled = !winners.length; $('save-text').textContent = busy ? 'Stop' : mode === 'tray' ? 'All ' + winners.length : 'Save'; $('mutate').disabled = busy || mode === 'tray' || mode === 'grid' && !parent; $('back').disabled = mode === 'grid' ? !past.length : mode === 'one' ? !trail.length && !origin : false;
+    for (const id of ['size', 'finish', 'style', 'count', 'random', 'grid', 'winners', 'seed']) $(id).disabled = busy;
+  }
+
+  async function draw(what, back) { // a seed, or a whole recipe
+    if (busy) return; const spec = typeof what === 'string' ? recipe(what.trim() || Quadrat.randomSeed()) : what; if (!back && now && now.seed !== spec.seed) trail.push(now);
+    now = spec; mode = 'one'; origin = ''; $('seed').value = now.seed; $('go').hidden = true; note(); const w = Quadrat.settle(now); view.title = `${w.style}, ${w.palette}`; dress();
+    const id = ++turn; drop(); await render(now, PREVIEW, ctx, 400, progress, () => id === turn);
+  }
+
+  // ---- many at once: how a cover really gets seen. Tap to star, corner to open.
+  let shown = [];
+  function fit() { // the biggest thumbnails that fit without scrolling, down to a size you can still judge
+    if (mode === 'one' || !shown.length) return 0; const W = $('stage').clientWidth, H = $('stage').clientHeight, n = shown.length, gap = 6, least = innerWidth < 600 ? 84 : 76; let best = 0, cols = 1;
+    for (let c = 1; c <= n; c++) { const cell = Math.floor(Math.min((W - 8 - gap * (c - 1)) / c, (H - 8 - gap * (Math.ceil(n / c) - 1)) / Math.ceil(n / c))); if (cell > best) { best = cell; cols = c; } }
+    if (best < least) { cols = Math.max(1, Math.floor((W - 18 + gap) / (least + gap))); best = Math.floor((W - 18 - gap * (cols - 1)) / cols); }
+    best = Math.min(best, 420); $('sheet').style.setProperty('--cols', cols); $('sheet').style.setProperty('--cell', best + 'px'); return best;
+  }
+  function lay(specs) {
+    const id = ++turn, box = $('sheet'); drop(); progress(1); shown = specs; box.textContent = ''; dress(); if (!specs.length) { box.innerHTML = '<p>Nothing starred yet. Open the grid and star the ones you like.</p>'; $('sheet').style.setProperty('--cols', 1); return; }
+    const px = Math.max(150, Math.min(480, Math.round(fit() * Math.min(2, devicePixelRatio || 1)))); let k = 0;
+    for (const spec of specs) {
+      const d = document.createElement('div'), b = document.createElement('button'), o = document.createElement('button'), c = document.createElement('canvas'), w = Quadrat.settle(spec); d.className = 'card'; b.type = o.type = 'button'; b.className = 'pic'; o.className = 'open'; c.width = c.height = px;
+      b.title = `${w.seed} (${w.style}, ${w.palette})`; b.setAttribute('aria-label', 'Open ' + b.title); o.className = 'open fav'; o.title = 'Star'; o.setAttribute('aria-label', 'Star ' + w.seed); o.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg>';
+      const win = on => { d.classList.toggle('won', on); o.setAttribute('aria-pressed', on); }; win(starred(w)); o.onclick = () => { if (!busy) win(star(spec)); }; b.onclick = () => { const from = mode; draw(spec); origin = from; dress(); }; const kin = document.createElement('button'); kin.type = 'button'; kin.className = 'open kin'; kin.title = 'Mutate'; kin.setAttribute('aria-label', 'Mutate ' + w.seed); kin.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 14V9M8 9 3.500 3M8 9l4.500-6M8 9V3"/></svg>'; kin.onclick = () => mutate(spec); b.append(c); d.append(b, o, kin); box.append(d); render(spec, px, c.getContext('2d'), px, () => progress(++k / specs.length), () => id === turn);
+    }
+  }
+  // A hand of cards is seeds, or a family: the parent first, then its relatives.
+  function keepHand() { if (cards.length) past.push([cards, parent]); if (past.length > 30) past.shift(); }
+  function deal() { if (busy) return; keepHand(); parent = null; cards = Array.from({ length: +$('count').value }, Quadrat.randomSeed); grid(); }
+  function mutate(spec) {
+    if (busy) return; const w = Quadrat.settle(spec), own = Quadrat.settle({ seed: w.seed }).palette === w.palette; keepHand(); parent = { seed: w.seed, style: w.style, palette: own ? 'seed' : w.palette };
+    const seen = new Set(), n = +$('count').value; while (seen.size < n - 1) seen.add(Math.floor(Math.random() * 9999) + 1); cards = [w.seed, ...[...seen].sort((a, b) => a % 10 - b % 10).map(k => `${w.seed} alt ${k}`)]; grid(); // near ones first
+  }
+  function grid() { if (busy) return; mode = 'grid'; lay(cards.map(c => parent ? { seed: c, style: parent.style, palette: palette === 'seed' ? parent.palette : palette } : recipe(c))); $('sheet').scrollTop = 0; }
+  function tray() { if (busy) return; mode = 'tray'; lay([...winners]); }
+  const again = () => mode === 'grid' ? grid() : mode === 'one' ? draw(now.seed, true) : dress(), fresh = () => mode === 'one' ? draw(Quadrat.randomSeed()) : mode === 'grid' ? deal() : cards.length ? grid() : deal();
+  function back() { if (busy) return; if (mode === 'grid') { if (past.length) { [cards, parent] = past.pop(); grid(); } } else if (mode === 'tray') draw(now, true); else if (origin) { trail.pop(); origin === 'tray' ? tray() : grid(); } else if (trail.length) draw(trail.pop(), true); }
+
+  // The list as text, one winner a line, and back again.
+  async function copy() {
+    const text = winners.map(w => [w.seed, w.style, w.palette].join(', ')).join('\n'); let ok = true;
+    try { await navigator.clipboard.writeText(text); } catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); }
+    $('copy').textContent = ok ? 'Copied' : 'Failed'; setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
+  }
+  addEventListener('paste', e => {
+    if (mode !== 'tray' || busy || e.target.matches('input')) return; const found = clean(e.clipboardData.getData('text').split(/\r?\n/).map(l => { const p = l.split(',').map(v => v.trim()); return p.length < 3 ? null : { palette: p.pop(), style: p.pop(), seed: p.join(', ') }; }));
+    for (const w of found) if (!winners.some(v => same(v, w))) winners.push(w); keep(); tray();
+  });
+
+  // ---- saving. The file carries its own recipe, and says 300 dpi.
+  const crcs = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ n >>> 1 : n >>> 1; return n >>> 0; });
+  function chunk(type, data) { const b = new Uint8Array(data.length + 12), v = new DataView(b.buffer); v.setUint32(0, data.length); b.set([...type].map(c => c.charCodeAt(0)), 4); b.set(data, 8); let c = ~0; for (let i = 4; i < b.length - 4; i++) c = crcs[(c ^ b[i]) & 255] ^ c >>> 8; v.setUint32(b.length - 4, ~c >>> 0); return b; }
+  async function stamp(blob, text) {
+    const phys = new Uint8Array(9), v = new DataView(phys.buffer); v.setUint32(0, 11811); v.setUint32(4, 11811); phys[8] = 1; // dots per metre
+    const note = new TextEncoder().encode('Description\0\0\0\0\0' + text); return new Blob([blob.slice(0, 33), chunk('pHYs', phys), chunk('iTXt', note), blob.slice(33)], { type: 'image/png' });
+  }
+  async function save() {
+    if (busy) { stop = true; drop(); return; }
+    const vector = $('size').value === 'svg', size = vector ? 0 : +$('size').value, finish = $('finish').value, jobs = mode === 'tray' ? [...winners] : [Quadrat.settle(now)]; busy = true; stop = false; ++turn; drop(); dress(); let c = null, failed = '';
+    try {
+      if (!vector) { c = document.createElement('canvas'); c.width = c.height = size; } const x = c && c.getContext('2d'), halt = new Promise((_, no) => { const t = setInterval(() => { if (stop || !busy) { clearInterval(t); no(new Error('stopped')); } }, 100); }); halt.catch(() => {});
+      for (let i = 0; i < jobs.length; i++) {
+        const w = jobs[i]; $('status').textContent = `Printing ${i + 1} of ${jobs.length}`;
+        let file, end; if (vector) { progress(Math.max(.02, i / jobs.length)); await new Promise(ok => setTimeout(ok, 30)); if (stop) break; file = new Blob([Quadrat.svg(w)], { type: 'image/svg+xml' }); end = '.svg'; }
+        else {
+          await Promise.race([render(w, size, x, TILE, v => progress(Math.min(.999, (i + v * .95) / jobs.length)), () => !stop), halt]);
+          const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); if (!blob) throw new Error('This browser cannot hold a picture that large. Try a smaller size.'); if (stop) break;
+          file = await stamp(blob, `quadrat ${Quadrat.VERSION} | seed: ${w.seed} | style: ${w.style} | palette: ${w.palette} | finish: ${finish}`); end = `${finish === 'print' ? '' : '-' + finish}-${size}.png`;
+        }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = `${w.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}-${w.style}-${w.palette.toLowerCase()}-v${Quadrat.VERSION}${end}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        if (i < jobs.length - 1) await new Promise(ok => setTimeout(ok, 400)); // browsers drop downloads that come too fast
+      }
+    } catch (e) { if (!stop) failed = e.message; }
+    if (c) c.width = c.height = 0; const cut = stop; busy = stop = false; progress(1); dress(); $('status').textContent = failed || (cut ? 'Stopped' : 'Saved'); if (failed) alert(failed);
+  }
+
+  // ---- the address holds the recipe
+  function note() { const q = [encodeURIComponent(now.seed)]; if (now.style !== 'seed') q.push('style=' + now.style); if (now.palette !== 'seed') q.push('color=' + now.palette); if ($('finish').value !== 'print') q.push('finish=' + $('finish').value); try { history.replaceState(null, '', '#' + q.join('&')); } catch {} }
+  function read() { const [s, ...rest] = location.hash.slice(1).split('&'), q = Object.fromEntries(rest.map(v => v.split('='))); $('style').value = Quadrat.STYLES.includes(q.style) ? q.style : 'seed'; $('finish').value = Quadrat.FINISHES.includes(q.finish) ? q.finish : 'print'; palette = Quadrat.PALETTES[q.color] ? q.color : 'seed'; document.querySelector(`#colours input[value="${palette}"]`).checked = true; try { return decodeURIComponent(s); } catch { return ''; } }
+
+  for (const [name, c] of [['seed', null], ...Object.entries(Quadrat.PALETTES)]) {
+    const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'); l.title = c ? name : 'Any palette'; r.type = 'radio'; r.name = 'colour'; r.value = name; r.setAttribute('aria-label', l.title);
+    if (c) s.style.background = `linear-gradient(90deg, ${c.slice(1).map((v, i) => `${v} ${i * 20}% ${i * 20 + 20}%`).join(',')})`; else s.textContent = '?'; l.append(r, s); $('colours').append(l); r.onchange = () => { palette = name; again(); };
+  }
+  $('seed').oninput = () => { $('go').hidden = mode === 'one' && $('seed').value.trim() === now.seed; };
+  $('controls').onsubmit = e => { e.preventDefault(); draw($('seed').value); };
+  $('random').onclick = fresh; $('back').onclick = back; $('grid').onclick = () => mode === 'grid' ? draw(now, true) : cards.length ? grid() : deal(); $('winners').onclick = () => mode === 'tray' ? draw(now, true) : tray(); $('star').onclick = () => { if (!busy) star(now); };
+  $('style').onchange = () => mode === 'grid' && parent ? deal() : again(); $('count').onchange = () => parent ? mutate(parent) : deal(); $('mutate').onclick = () => mutate(mode === 'one' ? now : parent); $('finish').onchange = () => mode === 'grid' ? grid() : mode === 'tray' ? tray() : draw(now, true); $('save').onclick = save; $('copy').onclick = copy;
+  addEventListener('resize', fit);
+  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'arrowright') { e.preventDefault(); fresh(); } if (k === 'arrowleft') { e.preventDefault(); back(); } if (k === 'g') $('grid').click(); if (k === 'w') $('winners').click(); if (k === 'm') $('mutate').click(); if (k === 's' && mode === 'one') $('star').click(); });
+  addEventListener('hashchange', () => draw(read()));
+  draw(read());
+})();
+</script>
+</body>
+</html>

@@ -11,7 +11,7 @@ Or open `index.html` on your own computer. There is nothing to install.
 - **Star** in the seed box (or S) stars the picture on show.
 - **Winners** (or W): everything starred. Tap a star again to drop one. **All** exports the lot, one PNG each; press Stop to end early.
 - **Copy** puts the winners on the clipboard as `seed, style, palette` lines. Paste such a list while Winners is open to bring it back. Winners live in this browser only, so the copied list is the backup.
-- **Mutate** (or M): a grid of relatives of the picture on show, near ones first, wild ones last. Every thumbnail has a mutate icon in its left corner, so you can keep breeding. **Mutate** in a family grid deals another litter; Back returns to the one before. A relative's seed is its parent's plus `alt` and a number, so it can be starred, linked and exported like any other.
+- **Mutate** (or M): a grid of relatives of the picture on show. Each has one or two things thrown out and started again: its shapes, the crop, what it is crossed with, what is laid over it, or its whole style. One in nine only drifts. Every thumbnail has a mutate icon in its left corner, so you can keep breeding. **Mutate** in a family grid deals another litter; Back returns to the one before. A relative's seed is its parent's plus `alt` and a number, so it can be starred, linked and exported like any other.
 - **Style**: the seed decides, or pick Plate (engineering diagrams), Chart (topographic, weather and sea charts, tremors, counts, cores), Specimen (radiolaria, plants, and insect anatomy: joints, mouthparts, eyes, feet), Vista (architecture where it should not be), Spiro (fine line, some of it growing pores and spines) or Freakout (liquid bands).
 - **Palette**: `?` lets the seed decide. The first seven are dry (paper stock and one good ink) and come up about four times in five.
 - **Finish**: Print, Flat, Copier (a copy of a copy), Coarse (one screen of very large dots) or Edges (only where something changes). Pixels only. It is a setting, not part of a star, so the winners can all be tried in each.
@@ -21,16 +21,19 @@ Or open `index.html` on your own computer. There is nothing to install.
 
 ## Tracing a cover back
 The filename holds seed, style, palette and generator version. The PNG's Description field holds the same.
-A seed gives the same picture only for as long as the generator is unchanged, so raise `VERSION` in the engine whenever a change alters old seeds. Earlier versions are in git.
+A seed gives the same picture only for as long as the generator is unchanged, so raise `VERSION` in the engine whenever a change alters old seeds. Earlier versions are in git, and version 0.9.1 is still running at https://superbunker.github.io/quadrat/0.9.1/ for pictures starred before the shapes changed. Both pages share one list of winners.
 
 ## How it works
 - The `engine` script block makes the picture and knows nothing about the page; the block after it runs the page.
 - Everything is drawn in a unit square, so preview and export are the same drawing at different sizes.
 - Drawing goes onto separate ink plates (key plus four colours), then `print` lays them on paper with slight misregistration and grain.
+- `invent` makes the shapes. Each seed builds one solid by lumping, carving, folding or boring, and Plate, Specimen and Freakout draw slices of it, so the shapes in a picture are related. `inventions` and `growths` are the ways of drawing it.
+- Lines have a weight on paper, not in the drawing: `finer` keeps them thin however close the crop is. Each seed has its own weight. Previews thicken the finest lines a little so they can be seen.
+- The last digit of a relative's number says what was thrown out. See `RESET`.
 - Vista's buildings come from three places: a lathe (`turned`, a random outline spun round), a chisel (`carved`, one solid and one kind of cut), and seven drawn by hand. `STAGES` then decides whether the thing stands, floats, hangs from a ceiling, sits on a small planet, recedes in a row, fills the frame, is reflected in water, or is seen from inside a cave.
 - Spiro favors many fine copies of one curve, each turned a little further, because the folds are where the beauty is. Line and ground always come from opposite halves of the palette, and rings are kept from filling in.
-- The rule of the house: draw it completely straight, then break one thing and do not mention it. `overlay` does the breaking for any style, about two pictures in five: the picture is laid over itself, turned. `cross` joins two styles in about one picture in three: one over, behind or inside the other.
-- `look` decides how close to stand: the whole thing, a detail at up to 9x, or a detail repeated. `busy` finds a spot worth looking at. `VIEWS` sets the odds for each style.
+- The rule of the house: draw it completely straight, then break one thing and do not mention it. `overlay` does the breaking for any style, about one picture in four: the picture is laid over itself, turned. `cross` joins two styles in a bit over one picture in four: one over, behind or inside the other.
+- `look` decides how close to stand: the whole thing, a detail at up to about 4x, or a detail repeated. More than half are the whole thing. `busy` finds a spot worth looking at, and sometimes settles for a quiet one. `VIEWS` sets the odds for each style.
 - `styles.plate`, `styles.chart`, `styles.specimen`, `styles.vista`, `styles.spiro` and `styles.freakout` each return a list of drawing steps. Vista can borrow a Freakout sky or a Spiro sun.
 
 ## How the SVG is made
