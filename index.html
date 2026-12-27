@@ -20,6 +20,7 @@
   .card .pic:hover { outline: 2px solid #dd8a5e; }
   .card.won .pic { outline: 3px solid var(--mark); }
   #sheet.tray .card:not(.won) canvas { opacity: .25; }
+  #sheet.picking .card .open { display: none; } #sheet.picking .card:not(.picked) canvas { opacity: .6; } #sheet.picking .card .pic { outline: 0; } #sheet.picking .card.picked .pic { outline: 4px solid var(--ink); }
   .card .kin { left: 0; right: auto !important; }
   .card .open { position: absolute; right: 0; top: 0; width: 22px; height: 22px; background: var(--paper); opacity: 0; }
   .card .fav { width: 26px; height: 26px; } .card.won .fav { opacity: 1; background: var(--mark); color: #fff; } .card.won .fav path { fill: currentColor; }
@@ -80,7 +81,7 @@
 <script id="engine">
 const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.10.1', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.11', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
@@ -89,15 +90,42 @@ const Quadrat = (() => {
   // throw something out and start it again: 2 the shapes, 3 the view, 4 what it is crossed with, 5 what
   // is laid over it, 6 the drawing and its style, 7 shapes and view, 8 shapes and crossing, 9 most of it.
   const RESET = [[], [], ['forms'], ['view'], ['cross'], ['over'], ['main'], ['forms', 'view'], ['forms', 'cross'], ['main', 'view', 'cross', 'over']];
-  const belongs = part => part === 'forms' || part === 'view' ? part : part === 'accident' ? 'over' : part.startsWith('cross') || part === 'mixed' ? 'cross' : part === 'plan' || part === 'press' || part === 'frame' || part === 'line' || part === 'traits' ? null : 'main';
+  const belongs = part => part === 'forms' || part === 'view' ? part : part === 'accident' ? 'over' : part.startsWith('cross') || part === 'mixed' ? 'cross' : part === 'plan' || part === 'press' || part === 'frame' || part === 'join' || part === 'line' || part === 'traits' ? null : 'main';
   const family = seed => { let s = seed.trim().toLowerCase(), m; const alts = []; while ((m = s.match(/^(.+) alt (\d{1,6})$/))) { alts.unshift(+m[2]); s = m[1]; } return { root: s, alts }; };
   function dice(text) { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.codePointAt(0), 16777619); const f = () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; for (let i = 0; i < 4; i++) f(); return f; }
+  // A seed can have two parents: `[seed / style / palette] x [seed / style / palette] 12`. Each parent
+  // is written out the way it was picked. The number says how they are mixed. See `breed`.
+  const known = new Map(), pair = root => {
+    if (root[0] !== '[') return null; if (known.has(root)) return known.get(root);
+    const take = i => { let deep = 0; for (let j = i; j < root.length; j++) { if (root[j] === '[') deep++; if (root[j] === ']' && !--deep) return j; } return -1; }, a = take(0), sep = '] x [', b = a > 0 && root.startsWith(sep, a) ? take(a + 4) : -1, n = b > 0 && root.slice(b + 1).match(/^ (\d{1,6})$/);
+    const one = s => { const m = s.match(/^(.+) \/ ([a-z]+) \/ ([a-z]+)$/), style = m && STYLES.find(v => v === m[2]), palette = m && Object.keys(PALETTES).find(v => v.toLowerCase() === m[3]); return style && palette ? { seed: m[1], style, palette } : null; };
+    const A = n && one(root.slice(1, a)), B = n && one(root.slice(a + 5, b)), found = A && B ? { A, B, n: +n[1] } : null; if (known.size > 4000) known.clear(); known.set(root, found); return found;
+  };
+  const cross2 = (a, b, n) => `[${a.seed} / ${a.style} / ${a.palette}] x [${b.seed} / ${b.style} / ${b.palette}] ${n}`.toLowerCase();
+  // Who a child takes after. P gives the drawing, unless said otherwise, and Q gives:
+  // 0 its drawing, crop and colors. 1 the crossing, layering and colors. 2 and 3 its own drawing, laid
+  // through P's. 4 the shapes. 5 every other choice in the drawing if both have the same style.
+  function breed(root) {
+    const two = pair(root); if (!two) return null; const { A, B, n } = two, d = dice(root + '/genes'), [P, Q] = floor(n / 6) % 2 ? [B, A] : [A, B], how = n % 6, from = {}; for (const k of GENES) from[k] = P;
+    const give = (...ks) => ks.forEach(k => { from[k] = Q; }), maybe = (...ks) => ks.forEach(k => { if (d() < .5) from[k] = Q; }), kid = { P, Q, from, guest: null, weave: false, show: false, turn: false };
+    if (how === 0) { give('view', 'frame', 'over', 'palette'); kid.guest = Q; }
+    if (how === 1) { give('cross', 'over', 'palette'); maybe('view', 'line'); kid.turn = true; }
+    if (how === 2 || how === 3) { kid.guest = Q; maybe('palette', 'view', 'line', 'over'); }
+    if (how === 4) { maybe('palette', 'view', 'line'); if (['plate', 'specimen', 'freakout'].includes(P.style)) { give('forms'); kid.show = true; } else kid.guest = Q; } // the other styles have no use for shapes
+    if (how === 5) { maybe('palette', 'view', 'forms', 'cross', 'over', 'line', 'traits'); if (P.style === Q.style) kid.weave = true; else kid.guest = Q; }
+    return kid;
+  }
+  const GENES = ['main', 'traits', 'forms', 'line', 'view', 'frame', 'cross', 'over', 'palette', 'press'];
+  const been = (seed, digits, gene) => { const { root, alts } = family(seed); if (alts.some(n => digits.includes(n % 10))) return true; const kid = breed(root); return !!kid && (gene === 'forms' && kid.show || gene === 'over' && kid.turn || been(kid.from[gene].seed, digits, gene)); };
   function stream(seed, part) {
-    const { root, alts } = family(seed), group = belongs(part); let trail = root, base = dice(root + '/' + part), drift = [];
+    const { root, alts } = family(seed), group = belongs(part);
+    const born = breed(root), gene = !born ? null : group ?? (GENES.includes(part) ? part : null);
+    const start = () => { if (!gene) return dice(root + '/' + part); if (born.weave && gene === 'main') { const x = stream(born.P.seed, part).draw, y = stream(born.Q.seed, part).draw, coin = dice(root + '/weave/' + part); return loose => { const u = x(loose), v = y(loose); return coin() < .5 ? u : v; }; } return stream(born.from[gene].seed, part).draw; };
+    let trail = root, base = start(), drift = [];
     for (const n of alts) { trail += ' alt ' + n; const d = n % 10, f = dice(trail + '/' + part); if (RESET[d].includes(group)) { base = f; drift = []; } else drift.push({ f, far: d ? .08 : .05, turn: d === 1 ? .08 : d ? .02 : .01 }); }
     const draw = loose => { let v = base(); for (const { f, far, turn } of drift) { const a = f(), b = f(), c = f(); if (a < turn) v = b; else if (loose) { v += (b + c - 1) * far; v = v < 0 ? -v : v >= 1 ? 1.999999 - v : v; } } return v; };
     const f = () => draw(true), pickf = () => draw(false);
-    const r = { f, range: (a, b) => a + (b - a) * f(), int: (a, b) => a + floor(pickf() * (b - a + 1)), pick: a => a[floor(pickf() * a.length)], chance: p => pickf() < p, sign: () => pickf() < .5 ? -1 : 1 };
+    const r = { f, draw, range: (a, b) => a + (b - a) * f(), int: (a, b) => a + floor(pickf() * (b - a + 1)), pick: a => a[floor(pickf() * a.length)], chance: p => pickf() < p, sign: () => pickf() < .5 ? -1 : 1 };
     r.shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = floor(pickf() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     return r;
   }
@@ -691,11 +719,11 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   function groundOf(steps) { let g = -1, found = false; const seen = i => { if (!found) { g = i; found = true; } }, nil = () => {}, probe = { flood: seen, field: (f, inks) => seen(inks[0]), fill: nil, stroke: nil, clip: (a, go) => go(), move: (a, go) => go(), tile: nil, layer: nil }; for (const s of steps) { s(probe); if (found) break; } return g; }
 
   // Two kinds of picture that have never met. Scenes only ever go underneath.
-  function cross(steps, style, seed, T) {
-    const r = stream(seed, 'cross'), pool = (want ? ['plate', 'specimen', 'freakout', 'plate', 'specimen'] : ['plate', 'chart', 'chart', 'specimen', 'specimen', 'spiro', 'spiro', 'freakout']).filter(s => s !== style), dark = g => g >= 0 && g < 3, gA = groundOf(steps); let how = r.pick(['over', 'over', 'ink', 'ink', 'behind', 'behind', 'inside', 'inside', 'inside', 'inside']), other, B, gB;
-    for (let k = 0; k < 4; k++) { other = r.pick(pool); B = styles[other](stream(seed, 'cross ' + k + other), T); gB = groundOf(B); if (how === 'inside' ? gB !== gA : dark(gB) === dark(gA)) break; }
+  function cross(steps, style, seed, T, guest) {
+    const r = stream(seed, guest ? 'join' : 'cross'), pool = (want ? ['plate', 'specimen', 'freakout', 'plate', 'specimen'] : ['plate', 'chart', 'chart', 'specimen', 'specimen', 'spiro', 'spiro', 'freakout']).filter(s => s !== style), dark = g => g >= 0 && g < 3, gA = groundOf(steps); let how = r.pick(['over', 'over', 'ink', 'ink', 'behind', 'behind', 'inside', 'inside', 'inside', 'inside']), other, B, gB;
+    if (guest) { other = guest.style; B = guest.steps; gB = groundOf(B); if (how === 'inside' && gB === gA) how = 'over'; } else for (let k = 0; k < 4; k++) { other = r.pick(pool); B = styles[other](stream(seed, 'cross ' + k + other), T); gB = groundOf(B); if (how === 'inside' ? gB !== gA : dark(gB) === dark(gA)) break; }
     if ((how === 'over' || how === 'behind') && dark(gB) !== dark(gA)) how = 'ink'; if (style === 'vista' && (how === 'behind' || how === 'inside' && want)) how = dark(gB) === dark(gA) ? 'over' : 'ink';
-    const a = r.pick([0, 0, PI / 2, r.range(-.5, .5), r.range(0, TAU)]), z = r.range(.8, 1.9), c = z * cos(a), s = z * sin(a), x = r.range(.3, .7), y = r.range(.3, .7), M = [c, s, -s, c, .5 - (c * x - s * y), .5 - (s * x + c * y)], I = [1, 0, 0, 1, 0, 0], all = q => p => q.forEach(f => f(p)), name = other[0].toUpperCase() + other.slice(1), mark = (n, f) => { f.part = n; return f; };
+    const a = r.pick([0, 0, PI / 2, r.range(-.5, .5), r.range(0, TAU)]), z = guest ? r.range(.75, 1.3) : r.range(.8, 1.9), c = z * cos(a), s = z * sin(a), x = r.range(.3, .7), y = r.range(.3, .7), M = [c, s, -s, c, .5 - (c * x - s * y), .5 - (s * x + c * y)], I = [1, 0, 0, 1, 0, 0], all = q => p => q.forEach(f => f(p)), name = other[0].toUpperCase() + other.slice(1), mark = (n, f) => { f.part = n; return f; };
     if (how === 'over') return [...steps, mark(name + ' over', p => p.layer(M, gB, undefined, null, all(B)))];
     if (how === 'ink') { const ink = r.pick(dark(gA) ? [-1, -1, 4, 3] : [0, 0, 1, 2]); return [...steps, mark(name + ' in one ink', p => p.layer(M, gB, ink, null, all(B)))]; }
     if (how === 'behind') return [mark('Ground', p => p.flood(gB)), mark(name + ' behind', p => p.move(M, () => all(B)(p))), mark(style[0].toUpperCase() + style.slice(1), p => p.layer(I, gA, undefined, null, all(steps)))];
@@ -914,14 +942,21 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   // What a picture is made from. `traits` run 0 to 1 and come from the seed for now; a sound
   // file can supply them instead without the styles knowing the difference.
   function settle({ seed, style, palette }) { // the seed decides whatever was left open. Relatives keep the style; one in five changes its colors
-    const { root, alts } = family(seed), r = stream(root, 'plan'); let a = r.pick(['plate', 'plate', 'plate', 'plate', 'plate', 'chart', 'chart', 'chart', 'chart', 'specimen', 'specimen', 'specimen', 'specimen', 'vista', 'spiro', 'spiro', 'freakout']); const inks = q => q.pick(q.chance(.78) ? DRY : Object.keys(PALETTES).slice(DRY.length)); let b = inks(r), trail = root;
+    const { root, alts } = family(seed), kid = breed(root), r = stream(root, 'plan'); let a = r.pick(['plate', 'plate', 'plate', 'plate', 'plate', 'chart', 'chart', 'chart', 'chart', 'specimen', 'specimen', 'specimen', 'specimen', 'vista', 'spiro', 'spiro', 'freakout']); const inks = q => q.pick(q.chance(.78) ? DRY : Object.keys(PALETTES).slice(DRY.length)); let b = inks(r), trail = root; if (kid) { a = kid.P.style; b = kid.from.palette.palette; }
     for (const n of alts) { trail += ' alt ' + n; const q = stream(trail.replace(/ alt /g, ' kin '), 'inks'); if (q.chance(.25)) b = inks(q); if (n % 10 === 6 || n % 10 === 9) a = q.pick(STYLES.filter(s => s !== a)); } return { seed, style: styles[style] ? style : a, palette: PALETTES[palette] ? palette : b };
   }
+  // The drawing itself, before anything is laid over it. A child of two pictures may be made of both.
+  function drawing(seed, style, traits, T = {}) {
+    const t = stream(seed, 'traits'); for (const k of ['energy', 'density', 'weight']) { const v = t.f(); T[k] = clamp(traits[k] ?? v); }
+    kit = later(stream(seed, 'forms')); want = been(seed, [2, 7, 8], 'forms'); // a child bred for its shapes, or its crossing, has to show them
+    const steps = styles[style](stream(seed, style), T), guest = breed(family(seed).root)?.guest; if (!guest) return { steps, T, made: false };
+    const other = { style: guest.style, steps: null }; const hold = [kit, want]; other.steps = drawing(guest.seed, guest.style, traits).steps; [kit, want] = hold;
+    const under = guest.style === 'vista' && style !== 'vista'; // scenes only ever go underneath
+    return { steps: under ? cross(other.steps, 'vista', seed, T, { style, steps }) : cross(steps, style, seed, T, other), T, made: true, plain: steps };
+  }
   function plan({ seed, style, palette, traits = {}, finish = 'print' }) {
-    ({ style, palette } = settle({ seed, style, palette })); const t = stream(seed, 'traits'), T = {};
-    for (const k of ['energy', 'density', 'weight']) { const v = t.f(); T[k] = clamp(traits[k] ?? v); }
-    const been = d => family(seed).alts.some(n => d.includes(n % 10)); kit = later(stream(seed, 'forms')); want = been([2, 7, 8]); // a child bred for its shapes, or its crossing, has to show them
-    const line = stream(seed, 'line').range(.32, .8); let steps = styles[style](stream(seed, style), T); const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); const mixed = stream(seed, 'mixed').chance(.4) || been([4, 8]) || want && !['plate', 'specimen', 'freakout'].includes(style); const own = settle({ seed }).palette, unless = (was, now) => now === was || !blank(now, own) ? now : was; if (mixed) steps = unless(steps, cross(steps, style, seed, T)); if (ac.chance(mixed ? .16 : style === 'vista' ? .2 : .4) || been([5])) steps = unless(steps, overlay(steps, ac)); steps = steps.map(f => finer(line, f)); steps = unless(steps, look(steps, style, own, stream(seed, 'view'), been([3, 7]))); // always judged in the seed's own colors, so a new palette never moves the crop
+    ({ style, palette } = settle({ seed, style, palette })); 
+    const line = stream(seed, 'line').range(.32, .8); const { steps: first, T, made } = drawing(seed, style, traits), fresh = d => family(seed).alts.some(n => d.includes(n % 10)); let steps = first; const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); const mixed = made ? fresh([4, 8]) : stream(seed, 'mixed').chance(.4) || been(seed, [4, 8], 'cross') || want && !['plate', 'specimen', 'freakout'].includes(style); const own = settle({ seed }).palette, unless = (was, now) => now === was || !blank(now, own) ? now : was; if (mixed) steps = unless(steps, cross(steps, style, seed, T)); if (ac.chance(mixed || made ? .16 : style === 'vista' ? .2 : .4) || (made ? fresh([5]) : been(seed, [5], 'over'))) steps = unless(steps, overlay(steps, ac)); steps = steps.map(f => finer(line, f)); steps = unless(steps, look(steps, style, own, stream(seed, 'view'), been(seed, [3, 7], 'view'))); // always judged in the seed's own colors, so a new palette never moves the crop
     if (frame < .1) { const m = fr.range(.035, .06), q = join(rect(-1, -1, 3, 3)); q.roundRect(m, m, 1 - 2 * m, 1 - 2 * m, 0); const f = p => p.fill(q, -1, false, 'evenodd'); f.part = 'Frame'; steps.push(f); }
     const pr = stream(seed, 'press'), slip = [...Array(6)].map((_, i) => { const a = pr.range(0, TAU), d = i ? pr.range(.0002, .0011) : 0; return [cos(a) * d, sin(a) * d]; });
     return { seed, style, palette, finish: FINISHES.includes(finish) ? finish : 'print', traits: T, steps, slip, salt: floor(pr.f() * 1e9) };
@@ -1108,7 +1143,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
     }
   }
 
-  return { VERSION, STYLES, PALETTES, FINISHES, settle, plan, print, svg, randomSeed };
+  return { VERSION, STYLES, PALETTES, FINISHES, settle, breed: cross2, plan, print, svg, randomSeed };
 })();
 </script>
 
@@ -1154,9 +1189,9 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
 
   // Puts the controls in step with what is on show.
   function dress() {
-    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; $('sheet').className = mode; $('count-box').hidden = mode !== 'grid'; $('copy').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
+    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; if (mode !== 'tray') picks = null; $('sheet').className = mode + (picks ? ' picking' : ''); $('mutate').textContent = mode === 'grid' && parent?.pair ? 'Breed' : mode !== 'tray' ? 'Mutate' : !picks ? 'Breed' : picks.length ? 'One more' : 'Pick two'; $('mutate').title = mode === 'tray' ? 'Pick two winners and mix them (B)' : mode === 'grid' && parent?.pair ? 'Another litter from the same two (M)' : 'A grid of relatives, near and far (M)'; $('mutate').setAttribute('aria-pressed', !!picks); $('count-box').hidden = mode !== 'grid'; $('copy').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
     $('grid').setAttribute('aria-pressed', mode === 'grid'); $('winners').setAttribute('aria-pressed', mode === 'tray'); $('tally').textContent = winners.length; $('star').setAttribute('aria-pressed', !!now && starred(now));
-    $('save').disabled = !busy && (mode === 'grid' || mode === 'tray' && !winners.length); $('copy').disabled = !winners.length; $('save-text').textContent = busy ? 'Stop' : mode === 'tray' ? 'All ' + winners.length : 'Save'; $('mutate').disabled = busy || mode === 'tray' || mode === 'grid' && !parent; $('back').disabled = mode === 'grid' ? !past.length : mode === 'one' ? !trail.length && !origin : false;
+    $('save').disabled = !busy && (mode === 'grid' || mode === 'tray' && !winners.length); $('copy').disabled = !winners.length; $('save-text').textContent = busy ? 'Stop' : mode === 'tray' ? 'All ' + winners.length : 'Save'; $('mutate').disabled = busy || mode === 'tray' && winners.length < 2 || mode === 'grid' && !parent; $('back').disabled = mode === 'grid' ? !past.length : mode === 'one' ? !trail.length && !origin : false;
     for (const id of ['size', 'finish', 'style', 'count', 'random', 'grid', 'winners', 'seed']) $(id).disabled = busy;
   }
 
@@ -1167,7 +1202,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   }
 
   // ---- many at once: how a cover really gets seen. Tap to star, corner to open.
-  let shown = [];
+  let shown = [], picks = null; // picks: the winners chosen for breeding so far, while choosing
   function fit() { // the biggest thumbnails that fit without scrolling, down to a size you can still judge
     if (mode === 'one' || !shown.length) return 0; const W = $('stage').clientWidth, H = $('stage').clientHeight, n = shown.length, gap = 6, least = innerWidth < 600 ? 84 : 76; let best = 0, cols = 1;
     for (let c = 1; c <= n; c++) { const cell = Math.floor(Math.min((W - 8 - gap * (c - 1)) / c, (H - 8 - gap * (Math.ceil(n / c) - 1)) / Math.ceil(n / c))); if (cell > best) { best = cell; cols = c; } }
@@ -1180,7 +1215,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
     for (const spec of specs) {
       const d = document.createElement('div'), b = document.createElement('button'), o = document.createElement('button'), c = document.createElement('canvas'), w = Quadrat.settle(spec); d.className = 'card'; b.type = o.type = 'button'; b.className = 'pic'; o.className = 'open'; c.width = c.height = px;
       b.title = `${w.seed} (${w.style}, ${w.palette})`; b.setAttribute('aria-label', 'Open ' + b.title); o.className = 'open fav'; o.title = 'Star'; o.setAttribute('aria-label', 'Star ' + w.seed); o.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg>';
-      const win = on => { d.classList.toggle('won', on); o.setAttribute('aria-pressed', on); }; win(starred(w)); o.onclick = () => { if (!busy) win(star(spec)); }; b.onclick = () => { const from = mode; draw(spec); origin = from; dress(); }; const kin = document.createElement('button'); kin.type = 'button'; kin.className = 'open kin'; kin.title = 'Mutate'; kin.setAttribute('aria-label', 'Mutate ' + w.seed); kin.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 14V9M8 9 3.500 3M8 9l4.500-6M8 9V3"/></svg>'; kin.onclick = () => mutate(spec); b.append(c); d.append(b, o, kin); box.append(d); render(spec, px, c.getContext('2d'), px, () => progress(++k / specs.length), () => id === turn);
+      const win = on => { d.classList.toggle('won', on); o.setAttribute('aria-pressed', on); }; win(starred(w)); o.onclick = () => { if (!busy) win(star(spec)); }; b.onclick = () => { if (picks) return choose(w, d); const from = mode; draw(spec); origin = from; dress(); }; const kin = document.createElement('button'); kin.type = 'button'; kin.className = 'open kin'; kin.title = 'Mutate'; kin.setAttribute('aria-label', 'Mutate ' + w.seed); kin.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 14V9M8 9 3.500 3M8 9l4.500-6M8 9V3"/></svg>'; kin.onclick = () => mutate(spec); b.append(c); d.append(b, o, kin); box.append(d); render(spec, px, c.getContext('2d'), px, () => progress(++k / specs.length), () => id === turn);
     }
   }
   // A hand of cards is seeds, or a family: the parent first, then its relatives.
@@ -1191,7 +1226,14 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
        palette: own ? 'seed' : w.palette };
     const kids = [], seen = new Set(), n = +$('count').value; while (kids.length < n - 1) for (const d of [kids.length % 2, 2, 3, 4, 5, 6, 7, 8, 9].sort(() => Math.random() - .5)) { let k; do k = Math.floor(Math.random() * 1000) * 10 + d; while (!k || seen.has(k)); seen.add(k); kids.push(k); } cards = [w.seed, ...kids.slice(0, n - 1).map(k => `${w.seed} alt ${k}`)]; grid(); // every kind of relative, evenly dealt
   }
-  function grid() { if (busy) return; mode = 'grid'; lay(cards.map(c => parent ? { seed: c, style: parent.style, palette: palette === 'seed' ? parent.palette : palette } : recipe(c))); $('sheet').scrollTop = 0; }
+  // Two winners and their children. The parents come first, as they were starred.
+  function choose(w, card) { const i = picks.indexOf(w); if (i < 0) picks.push(w); else picks.splice(i, 1); card.classList.toggle('picked', i < 0); if (picks.length === 2) breed(...picks); else dress(); }
+  function breed(a, b) {
+    if (busy) return; keepHand(); parent = { pair: [a, b] }; const kids = [], seen = new Set(), n = +$('count').value; while (kids.length < n - 2) for (const d of [...Array(12).keys()].sort(() => Math.random() - .5)) { let k; do k = Math.floor(Math.random() * 800) * 12 + d; while (seen.has(k)); seen.add(k); kids.push(k); }
+    cards = [a, b, ...kids.slice(0, n - 2).map(k => Quadrat.breed(a, b, k))]; grid();
+  }
+  const litter = () => parent.pair ? breed(...parent.pair) : mutate(parent);
+  function grid() { if (busy) return; mode = 'grid'; lay(cards.map(c => typeof c === 'object' ? c : parent?.pair ? { seed: c, style: 'seed', palette } : parent ? { seed: c, style: parent.style, palette: palette === 'seed' ? parent.palette : palette } : recipe(c))); $('sheet').scrollTop = 0; }
   function tray() { if (busy) return; mode = 'tray'; lay([...winners]); }
   const again = () => mode === 'grid' ? grid() : mode === 'one' ? draw(now.seed, true) : dress(), fresh = () => mode === 'one' ? draw(Quadrat.randomSeed()) : mode === 'grid' ? deal() : cards.length ? grid() : deal();
   function back() { if (busy) return; if (mode === 'grid') { if (past.length) { [cards, parent] = past.pop(); grid(); } } else if (mode === 'tray') draw(now, true); else if (origin) { trail.pop(); origin === 'tray' ? tray() : grid(); } else if (trail.length) draw(trail.pop(), true); }
@@ -1214,6 +1256,8 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
     const phys = new Uint8Array(9), v = new DataView(phys.buffer); v.setUint32(0, 11811); v.setUint32(4, 11811); phys[8] = 1; // dots per metre
     const note = new TextEncoder().encode('Description\0\0\0\0\0' + text); return new Blob([blob.slice(0, 33), chunk('pHYs', phys), chunk('iTXt', note), blob.slice(33)], { type: 'image/png' });
   }
+  // Long family trees make long names. Past 90 letters a name keeps its start and a code; the whole seed is inside the file.
+  function short(seed) { const s = seed.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'seed'; if (s.length <= 90) return s; let h = 0; for (const c of seed) h = Math.imul(h, 31) + c.codePointAt(0) >>> 0; return [...s].slice(0, 60).join('').replace(/-+$/, '') + '-' + h.toString(36); }
   async function save() {
     if (busy) { stop = true; drop(); return; }
     const vector = $('size').value === 'svg', size = vector ? 0 : +$('size').value, finish = $('finish').value, jobs = mode === 'tray' ? [...winners] : [Quadrat.settle(now)]; busy = true; stop = false; ++turn; drop(); dress(); let c = null, failed = '';
@@ -1227,7 +1271,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
           const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); if (!blob) throw new Error('This browser cannot hold a picture that large. Try a smaller size.'); if (stop) break;
           file = await stamp(blob, `quadrat ${Quadrat.VERSION} | seed: ${w.seed} | style: ${w.style} | palette: ${w.palette} | finish: ${finish}`); end = `${finish === 'print' ? '' : '-' + finish}-${size}.png`;
         }
-        const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = `${w.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}-${w.style}-${w.palette.toLowerCase()}-v${Quadrat.VERSION}${end}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = `${short(w.seed)}-${w.style}-${w.palette.toLowerCase()}-v${Quadrat.VERSION}${end}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
         if (i < jobs.length - 1) await new Promise(ok => setTimeout(ok, 400)); // browsers drop downloads that come too fast
       }
     } catch (e) { if (!stop) failed = e.message; }
@@ -1245,9 +1289,9 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   $('seed').oninput = () => { $('go').hidden = mode === 'one' && $('seed').value.trim() === now.seed; };
   $('controls').onsubmit = e => { e.preventDefault(); draw($('seed').value); };
   $('random').onclick = fresh; $('back').onclick = back; $('grid').onclick = () => mode === 'grid' ? draw(now, true) : cards.length ? grid() : deal(); $('winners').onclick = () => mode === 'tray' ? draw(now, true) : tray(); $('star').onclick = () => { if (!busy) star(now); };
-  $('style').onchange = () => mode === 'grid' && parent ? deal() : again(); $('count').onchange = () => parent ? mutate(parent) : deal(); $('mutate').onclick = () => mutate(mode === 'one' ? now : parent); $('finish').onchange = () => mode === 'grid' ? grid() : mode === 'tray' ? tray() : draw(now, true); $('save').onclick = save; $('copy').onclick = copy;
+  $('style').onchange = () => mode === 'grid' && parent ? deal() : again(); $('count').onchange = () => parent ? litter() : deal(); $('mutate').onclick = () => { if (mode === 'tray') { picks = picks ? null : []; for (const c of document.querySelectorAll('.picked')) c.classList.remove('picked'); dress(); } else if (mode === 'one') mutate(now); else litter(); }; $('finish').onchange = () => mode === 'grid' ? grid() : mode === 'tray' ? tray() : draw(now, true); $('save').onclick = save; $('copy').onclick = copy;
   addEventListener('resize', fit);
-  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'arrowright') { e.preventDefault(); fresh(); } if (k === 'arrowleft') { e.preventDefault(); back(); } if (k === 'g') $('grid').click(); if (k === 'w') $('winners').click(); if (k === 'm') $('mutate').click(); if (k === 's' && mode === 'one') $('star').click(); });
+  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'arrowright') { e.preventDefault(); fresh(); } if (k === 'arrowleft') { e.preventDefault(); back(); } if (k === 'g') $('grid').click(); if (k === 'w') $('winners').click(); if (k === 'm' && mode !== 'tray' || k === 'b' && mode === 'tray') $('mutate').click(); if (k === 'escape' && picks) $('mutate').click(); if (k === 's' && mode === 'one') $('star').click(); });
   addEventListener('hashchange', () => draw(read()));
   draw(read());
 })();

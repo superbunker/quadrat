@@ -10,6 +10,7 @@ Or open `index.html` on your own computer. There is nothing to install.
 - **Grid** (or G): 12, 48 or 120 new seeds as thumbnails. Tap one to open it, and Back returns to the grid. The star in the corner keeps it. New deals another grid, Back returns to the last one. The style and palette menus apply to the whole grid.
 - **Star** in the seed box (or S) stars the picture on show.
 - **Winners** (or W): everything starred. Tap a star again to drop one. **All** exports the lot, one PNG each; press Stop to end early.
+- **Breed**: in Winners, press Breed (or B) and tap two pictures. You get a grid of their children, both parents first. Most have one drawing laid through the other; the rest swap crossings, layering, colors, crops or shapes. Children can be starred, mutated and bred again. A child's seed spells out both parents, as `[seed / style / palette] x [seed / style / palette] 12`, so it can be long.
 - **Copy** puts the winners on the clipboard as `seed, style, palette` lines. Paste such a list while Winners is open to bring it back. Winners live in this browser only, so the copied list is the backup.
 - **Mutate** (or M): a grid of relatives of the picture on show. Each has one or two things thrown out and started again: its shapes, the crop, what it is crossed with, what is laid over it, or its whole style. One in nine only drifts. Every thumbnail has a mutate icon in its left corner, so you can keep breeding. **Mutate** in a family grid deals another litter; Back returns to the one before. A relative's seed is its parent's plus `alt` and a number, so it can be starred, linked and exported like any other.
 - **Style**: the seed decides, or pick Plate (engineering diagrams), Chart (topographic, weather and sea charts, tremors, counts, cores), Specimen (radiolaria, plants, and insect anatomy: joints, mouthparts, eyes, feet), Vista (architecture where it should not be), Spiro (fine line, some of it growing pores and spines) or Freakout (liquid bands).
@@ -20,8 +21,8 @@ Or open `index.html` on your own computer. There is nothing to install.
 - The recipe is in the address after `#`, so a picture can be bookmarked.
 
 ## Tracing a cover back
-The filename holds seed, style, palette and generator version. The PNG's Description field holds the same.
-A seed gives the same picture only for as long as the generator is unchanged, so raise `VERSION` in the engine whenever a change alters old seeds. Earlier versions are in git, and version 0.9.1 is still running at https://superbunker.github.io/quadrat/0.9.1/ for pictures starred before the shapes changed. Both pages share one list of winners.
+The filename holds seed, style, palette and generator version. Past 90 letters the seed is cut short there and given a code. The PNG's Description field, and the SVG's `desc`, always hold the whole recipe.
+A seed gives the same picture only for as long as the generator is unchanged, so raise `VERSION` in the engine whenever a change alters old seeds. Earlier versions are in git, and version 0.9.1 is still running at https://superbunker.github.io/quadrat/0.9.1/ for pictures starred before the shapes changed. It has Breed too, and draws old seeds as it always did. Both pages share one list of winners.
 
 ## How it works
 - The `engine` script block makes the picture and knows nothing about the page; the block after it runs the page.
@@ -30,6 +31,7 @@ A seed gives the same picture only for as long as the generator is unchanged, so
 - `invent` makes the shapes. Each seed builds one solid by lumping, carving, folding or boring, and Plate, Specimen and Freakout draw slices of it, so the shapes in a picture are related. `inventions` and `growths` are the ways of drawing it.
 - Lines have a weight on paper, not in the drawing: `finer` keeps them thin however close the crop is. Each seed has its own weight. Previews thicken the finest lines a little so they can be seen.
 - The last digit of a relative's number says what was thrown out. See `RESET`.
+- `breed` decides which parent each part of a child comes from. A part is one of `GENES`, and each gene is a stream of chance borrowed whole from a parent, so a child's inherited parts match the parent's exactly.
 - Vista's buildings come from three places: a lathe (`turned`, a random outline spun round), a chisel (`carved`, one solid and one kind of cut), and seven drawn by hand. `STAGES` then decides whether the thing stands, floats, hangs from a ceiling, sits on a small planet, recedes in a row, fills the frame, is reflected in water, or is seen from inside a cave.
 - Spiro favors many fine copies of one curve, each turned a little further, because the folds are where the beauty is. Line and ground always come from opposite halves of the palette, and rings are kept from filling in.
 - The rule of the house: draw it completely straight, then break one thing and do not mention it. `overlay` does the breaking for any style, about one picture in three: the picture is laid over itself, turned. `cross` joins two styles in about two pictures in five: one over, behind or inside the other.
