@@ -29,7 +29,7 @@ A seed gives the same picture only for as long as the generator is unchanged, so
 - Drawing goes onto separate ink plates (key plus four colours), then `print` lays them on paper with slight misregistration and grain.
 - Vista's buildings come from three places: a lathe (`turned`, a random outline spun round), a chisel (`carved`, one solid and one kind of cut), and seven drawn by hand. `STAGES` then decides whether the thing stands, floats, hangs from a ceiling, sits on a small planet, recedes in a row, fills the frame, is reflected in water, or is seen from inside a cave.
 - Spiro favors many fine copies of one curve, each turned a little further, because the folds are where the beauty is. Line and ground always come from opposite halves of the palette, and rings are kept from filling in.
-- The rule of the house: draw it completely straight, then break one thing and do not mention it. `overlay` does the breaking for any style, about two pictures in five: the picture is laid over itself, turned.
+- The rule of the house: draw it completely straight, then break one thing and do not mention it. `overlay` does the breaking for any style, about two pictures in five: the picture is laid over itself, turned. `cross` joins two styles in about one picture in three: one over, behind or inside the other.
 - `look` decides how close to stand: the whole thing, a detail at up to 9x, or a detail repeated. `busy` finds a spot worth looking at. `VIEWS` sets the odds for each style.
 - `styles.plate`, `styles.chart`, `styles.specimen`, `styles.vista`, `styles.spiro` and `styles.freakout` each return a list of drawing steps. Vista can borrow a Freakout sky or a Spiro sun.
 

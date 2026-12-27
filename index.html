@@ -80,7 +80,7 @@
 <script id="engine">
 const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.8.1', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.9', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
@@ -135,15 +135,16 @@ const Quadrat = (() => {
     const p = {
       fill: (path, i, over, rule = 'nonzero') => both(i, over, x => x.fill(path, rule)),
       stroke: (path, i, w, over, cap = 'butt') => both(i, over, x => { x.lineWidth = w; x.lineCap = cap; x.lineJoin = 'round'; x.stroke(path); }),
-      flood: i => both(i, false, x => x.fillRect(-1, -1, 3, 3)),
+      flood: i => both(i, false, x => x.fillRect(-12, -12, 25, 25)),
       clip: (path, go, rule = 'nonzero') => { for (const x of [A, B]) { x.save(); x.clip(path, rule); } go(); for (const x of [A, B]) x.restore(); },
       move: (m, go) => { for (const x of [A, B]) { x.save(); x.transform(...m); } go(); for (const x of [A, B]) x.restore(); },
       // The same drawing on a sheet of its own, then laid down with its ground made clear. `ink` prints
       // the whole layer in one color; 'solid' keeps the ground.
-      layer(m, ground, ink, clip, go) {
+      layer(m, ground, ink, clip, go, through) { // through: only where the drawing so far is not its own ground
         const { W, H } = view, M = new DOMMatrix(m), sub = [A, B].map(x => { const s = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }); s.fillStyle = '#000'; s.fillRect(0, 0, W, H); s.setTransform(x.getTransform().multiply(M)); return s; }); go(pen(...sub, view));
         if (ink !== 'solid') { const D = sub.map(s => s.getImageData(0, 0, W, H)), [a, b] = D.map(d => d.data), g = ground < 0 ? -1 : ground % 3, gd = ground < 3 ? a : b, one = ink === undefined ? null : [0, 1].map(n => [0, 1, 2].map(c => ink === n * 3 + c ? 255 : 0));
           for (let k = 0; k < a.length; k += 4) { const v = g < 0 ? min(255, a[k] + a[k + 1] + a[k + 2] + b[k] + b[k + 1] + b[k + 2]) : 255 - gd[k + g]; if (one) for (let c = 0; c < 3; c++) { a[k + c] = one[0][c]; b[k + c] = one[1][c]; } else if (v && v < 255 && g < 0) { const z = 255 / v; for (let c = 0; c < 3; c++) { a[k + c] *= z; b[k + c] *= z; } } a[k + 3] = b[k + 3] = v; } sub.forEach((s, i) => s.putImageData(D[i], 0, 0)); }
+        if (through) { const [a, b] = [A, B].map(x => x.getImageData(0, 0, W, H).data), g = through.ground, D = sub.map(s => s.getImageData(0, 0, W, H)), gd = g < 3 ? a : b; for (let k = 0; k < a.length; k += 4) D[0].data[k + 3] = D[1].data[k + 3] = g < 0 ? min(255, a[k] + a[k + 1] + a[k + 2] + b[k] + b[k + 1] + b[k + 2]) : 255 - gd[k + g % 3]; sub.forEach((s, i) => s.putImageData(D[i], 0, 0)); }
         [A, B].forEach((x, i) => { x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.drawImage(sub[i].canvas, 0, 0); x.restore(); });
       },
       // One square, drawn once and laid down many times. Each place is a matrix from the unit square.
@@ -595,9 +596,24 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
     return steps;
   };
 
+  // What a picture is drawn on: the first ink it floods.
+  function groundOf(steps) { let g = -1, found = false; const seen = i => { if (!found) { g = i; found = true; } }, nil = () => {}, probe = { flood: seen, field: (f, inks) => seen(inks[0]), fill: nil, stroke: nil, clip: (a, go) => go(), move: (a, go) => go(), tile: nil, layer: nil }; for (const s of steps) { s(probe); if (found) break; } return g; }
+
+  // Two kinds of picture that have never met. Scenes only ever go underneath.
+  function cross(steps, style, seed, T) {
+    const r = stream(seed, 'cross'), pool = ['plate', 'chart', 'chart', 'specimen', 'specimen', 'spiro', 'spiro', 'freakout'].filter(s => s !== style), dark = g => g >= 0 && g < 3, gA = groundOf(steps); let how = r.pick(['over', 'over', 'ink', 'ink', 'behind', 'behind', 'inside', 'inside', 'inside', 'inside']), other, B, gB;
+    for (let k = 0; k < 4; k++) { other = r.pick(pool); B = styles[other](stream(seed, 'cross ' + k + other), T); gB = groundOf(B); if (how === 'inside' ? gB !== gA : dark(gB) === dark(gA)) break; }
+    if ((how === 'over' || how === 'behind') && dark(gB) !== dark(gA)) how = 'ink'; if (style === 'vista' && how === 'behind') how = 'inside';
+    const a = r.pick([0, 0, PI / 2, r.range(-.5, .5), r.range(0, TAU)]), z = r.range(.8, 1.9), c = z * cos(a), s = z * sin(a), x = r.range(.3, .7), y = r.range(.3, .7), M = [c, s, -s, c, .5 - (c * x - s * y), .5 - (s * x + c * y)], I = [1, 0, 0, 1, 0, 0], all = q => p => q.forEach(f => f(p)), name = other[0].toUpperCase() + other.slice(1), mark = (n, f) => { f.part = n; return f; };
+    if (how === 'over') return [...steps, mark(name + ' over', p => p.layer(M, gB, undefined, null, all(B)))];
+    if (how === 'ink') { const ink = r.pick(dark(gA) ? [-1, -1, 4, 3] : [0, 0, 1, 2]); return [...steps, mark(name + ' in one ink', p => p.layer(M, gB, ink, null, all(B)))]; }
+    if (how === 'behind') return [mark('Ground', p => p.flood(gB)), mark(name + ' behind', p => p.move(M, () => all(B)(p))), mark(style[0].toUpperCase() + style.slice(1), p => p.layer(I, gA, undefined, null, all(steps)))];
+    return [...steps, mark(name + ' inside', p => p.layer(M, gB, 'solid', null, all(B), { ground: gA, go: all(steps) }))];
+  }
+
   // Laid over itself. The same picture again, turned. Wherever a layer has only ground, the one under it shows.
   function overlay(steps, r) {
-    let ground = -1, found = false; const seen = i => { if (!found) { ground = i; found = true; } }, nil = () => {}, probe = { flood: seen, field: (f, inks) => seen(inks[0]), fill: nil, stroke: nil, clip: (a, go) => go(), move: (a, go) => go(), tile: nil, layer: nil }; steps[0](probe);
+    const ground = groundOf(steps);
     const all = p => steps.forEach(f => f(p)), out = [...steps], round2 = (a, z = 1, x = .5, y = .5) => { const c = z * cos(a), s = z * sin(a); return [c, s, -s, c, x - (c * x - s * y), y - (s * x + c * y)]; }, add = (name, m, ink, clip) => { const f = p => { const go = () => p.layer(m, ground, ink, clip, all); clip ? p.clip(clip, go) : go(); }; f.part = name; out.push(f); };
     const kind = r.pick(['twice', 'twice', 'ink', 'ink', 'wheel', 'spiral', 'discs', 'discs', 'near']), spare = [0, 1, 2, 3, 4, -1].filter(i => i !== ground), odd = () => r.pick([PI / 2, PI / 4, PI / 3, PI / 6, r.range(.08, .5), r.range(.5, 3)]) * r.sign();
     if (kind === 'twice') add('Turned layer', round2(odd(), r.pick([1, 1, 1.4, .7])));
@@ -795,7 +811,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   function look(steps, style, palette, r) {
     const [whole, near] = VIEWS[style], v = r.f(), all = p => steps.forEach(f => f(p)); if (v < whole) return steps;
     if (v < whole + near) { const side = 1 / r.pick([2.2, 3, 3, 4.2, 6, 9]), [x, y] = busy(steps, palette, side, r), z = 1 / side, t = r.pick([0, 0, 0, 1]), M = t ? [0, z, -z, 0, z * (y + side), -z * x] : [z, 0, 0, z, -z * x, -z * y]; return steps.map(f => { const g = p => p.move(M, () => f(p)); g.part = f.part; return g; }); }
-    const side = 1 / r.pick([1, 1.6, 2.4, 3.4, 5]), [x, y] = side === 1 ? [0, 0] : busy(steps, palette, side, r), n = r.pick([2, 3, 3, 4, 4, 5, 6, 8]), rule = r.pick(['mirror', 'mirror', 'mirror', 'spin', 'spin', 'spin', 'half']), c = 1 / n, places = [], odd = r.int(0, n * n - 1), z = 1 / side;
+    const side = 1 / r.pick([1, 1.6, 2.4, 3.4, 5]), [x, y] = side === 1 ? [0, 0] : busy(steps, palette, side, r), n = r.pick([2, 3, 3, 4, 4, 5, 6]), rule = r.pick(['mirror', 'mirror', 'mirror', 'spin', 'spin', 'spin', 'half']), c = 1 / n, places = [], odd = r.int(0, n * n - 1), z = 1 / side;
     const turn = (a, X, Y) => a === 0 ? [c, 0, 0, c, X, Y] : a === 1 ? [0, c, -c, 0, X + c, Y] : a === 2 ? [-c, 0, 0, -c, X + c, Y + c] : [0, -c, c, 0, X, Y + c];
     for (let j = 0; j < n; j++) for (let i = rule === 'half' ? -1 : 0; i < n; i++) { const X = i * c + (rule === 'half' && j % 2 ? c / 2 : 0), Y = j * c; places.push(rule === 'mirror' ? [i % 2 ? -c : c, 0, 0, j % 2 ? -c : c, X + (i % 2 ? c : 0), Y + (j % 2 ? c : 0)] : turn(rule === 'spin' ? (i % 2 ? j % 2 ? 2 : 1 : j % 2 ? 3 : 0) : rule === 'lost' && j * n + i === odd ? 1 : 0, X, Y)); }
     const f = p => p.tile(c, places, q => q.move([z, 0, 0, z, -z * x, -z * y], () => steps.forEach(g => g(q)))); f.part = 'Repeat'; return [f];
@@ -812,7 +828,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   function plan({ seed, style, palette, traits = {}, finish = 'print' }) {
     ({ style, palette } = settle({ seed, style, palette })); const t = stream(seed, 'traits'), T = {};
     for (const k of ['energy', 'density', 'weight']) { const v = t.f(); T[k] = clamp(traits[k] ?? v); }
-    let steps = styles[style](stream(seed, style), T); const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); if (ac.chance(style === 'vista' ? .22 : .42)) steps = overlay(steps, ac); steps = look(steps, style, settle({ seed }).palette, stream(seed, 'view')); // always judged in the seed's own colors, so a new palette never moves the crop
+    let steps = styles[style](stream(seed, style), T); const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); const mixed = stream(seed, 'mixed').chance(.36); if (mixed) steps = cross(steps, style, seed, T); if (ac.chance(mixed ? .16 : style === 'vista' ? .22 : .42)) steps = overlay(steps, ac); steps = look(steps, style, settle({ seed }).palette, stream(seed, 'view')); // always judged in the seed's own colors, so a new palette never moves the crop
     if (frame < .1) { const m = fr.range(.035, .06), q = join(rect(-1, -1, 3, 3)); q.roundRect(m, m, 1 - 2 * m, 1 - 2 * m, 0); const f = p => p.fill(q, -1, false, 'evenodd'); f.part = 'Frame'; steps.push(f); }
     const pr = stream(seed, 'press'), slip = [...Array(6)].map((_, i) => { const a = pr.range(0, TAU), d = i ? pr.range(.0002, .0011) : 0; return [cos(a) * d, sin(a) * d]; });
     return { seed, style, palette, finish: FINISHES.includes(finish) ? finish : 'print', traits: T, steps, slip, salt: floor(pr.f() * 1e9) };
@@ -929,23 +945,27 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   }
 
   function svg(spec) {
-    Path = Tracer;
+    Path = Tracer; let paint = null;
     try {
-      const P = plan({ ...spec, finish: 'flat' }), hex = PALETTES[P.palette], ink = i => hex[i + 1], defs = [], layers = []; let out = [], held = [], ids = 0, deep = 0, lift = null, recolor = null, ctm = new DOMMatrix();
+      const P = plan({ ...spec, finish: 'flat' }), hex = PALETTES[P.palette], ink = i => paint ? paint(i) : hex[i + 1], defs = [], layers = []; let out = [], held = [], ids = 0, deep = 0, lift = null, recolor = null, ctm = new DOMMatrix(), plain = true; const cut = new Map();
       const n3 = v => +(v * SHEET).toFixed(2), settleDown = () => { held.sort((a, b) => b[0] - a[0]).forEach(h => out.push(h[1])); held = []; }; // overprinted inks go down light first, as on the press
       const lay = (i, over, tag) => { if (over) held.push([i, tag]); else { settleDown(); out.push(tag); } };
       const wrap = (open, go, shut = '</g>') => { settleDown(); const up = out; out = []; go(); settleDown(); const inside = out; out = up; if (inside.length) out.push(open, ...inside, shut); };
-      const tint = (i, base) => { if (base === undefined || base < 0 || i <= base) return ink(i); const a = rgb(ink(base)), b = rgb(ink(i)); return '#' + a.map((v, k) => round(v * (.72 + .28 * b[k] / 255)).toString(16).padStart(2, '0')).join(''); };
+      const tint = (i, base) => { if (paint || base === undefined || base < 0 || i <= base) return ink(i); const a = rgb(ink(base)), b = rgb(ink(i)); return '#' + a.map((v, k) => round(v * (.72 + .28 * b[k] / 255)).toString(16).padStart(2, '0')).join(''); };
       const p = {
         fill: (path, i, over, rule, base) => { const d = written(path); if (d) lay(i, over, `<path fill="${tint(i, base)}"${rule === 'evenodd' ? ' fill-rule="evenodd"' : ''} d="${d}"/>`); },
         stroke: (path, i, w, over, cap) => { const d = written(path); if (d) lay(i, over, `<path fill="none" stroke="${ink(i)}" stroke-width="${n3(w)}" stroke-linejoin="round"${cap ? ` stroke-linecap="${cap}"` : ''} d="${d}"/>`); },
-        flood: i => lay(i, false, deep ? `<rect x="${-SHEET}" y="${-SHEET}" width="${3 * SHEET}" height="${3 * SHEET}" fill="${ink(i)}"/>` : `<rect width="${SHEET}" height="${SHEET}" fill="${ink(i)}"/>`),
+        flood: i => lay(i, false, deep ? `<rect x="${-12 * SHEET}" y="${-12 * SHEET}" width="${25 * SHEET}" height="${25 * SHEET}" fill="${ink(i)}"/>` : `<rect width="${SHEET}" height="${SHEET}" fill="${ink(i)}"/>`),
         clip: (path, go, rule) => { const id = 'clip' + ++ids; defs.push(`<clipPath id="${id}"><path${rule === 'evenodd' ? ' clip-rule="evenodd"' : ''} d="${written(path)}"/></clipPath>`); wrap(`<g clip-path="url(#${id})">`, go); },
         move: (m, go) => { const was = ctm; ctm = ctm.multiply(new DOMMatrix(m)); deep++; wrap(`<g transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(4)).join(' ')})">`, go); deep--; ctm = was; },
-        layer: (m, ground, ink, clip, go) => { // ground fills stay, so shapes keep their holes
-          const as = i => ink === undefined || ink === 'solid' || i === ground ? i : ink, q = { ...p, flood: i => { if (ink === 'solid' || i !== ground) p.flood(as(i)); }, fill: (path, i, over, rule, base) => p.fill(path, as(i), over, rule, ink === undefined || ink === 'solid' ? base : undefined), stroke: (path, i, w, over, cap) => p.stroke(path, as(i), w, over, cap), clip: (path, g2, rule) => p.clip(path, g2, rule), field: (f, inks) => { if (ink !== 'solid') lift = ground; recolor = as; try { p.field(f, inks); } finally { lift = null; recolor = null; } } }; p.move(m, () => go(q)); },
+        layer: (m, ground, ink, clip, go, through) => { // ground fills stay, so shapes keep their holes
+          const as = i => ink === undefined || ink === 'solid' || i === ground ? i : ink, q = { ...p, flood: i => { if (ink === 'solid' || i !== ground) p.flood(as(i)); }, fill: (path, i, over, rule, base) => p.fill(path, as(i), over, rule, ink === undefined || ink === 'solid' ? base : undefined), stroke: (path, i, w, over, cap) => p.stroke(path, as(i), w, over, cap), clip: (path, g2, rule) => p.clip(path, g2, rule), field: (f, inks) => { if (ink !== 'solid') lift = ground; recolor = as; try { p.field(f, inks); } finally { lift = null; recolor = null; } } }; 
+          // White where a drawing is, black where it is only its own ground. The shapes stay whole underneath; release the mask to get them back.
+          const masked = (g, draw, body) => { let id = cut.get(draw); if (!id) { id = 'mask' + ++ids; settleDown(); const was = paint, up = out; out = []; paint = i => i === g ? '#000' : '#fff'; plain = true; deep++; draw(p); settleDown(); deep--; const shapes = out; out = up; paint = was; if (plain) cut.set(draw, id); defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${-12 * SHEET}" y="${-12 * SHEET}" width="${25 * SHEET}" height="${25 * SHEET}">${shapes.join('')}</mask>`); } wrap(`<g mask="url(#${id})">`, body); };
+          if (through) masked(through.ground, through.go, () => p.move(m, () => go(q))); else if (ink === 'solid') p.move(m, () => go(q)); else p.move(m, () => masked(ground, go, () => go(q))); },
         tile: (cell, places, go) => { const id = 'cell' + ++ids; const was = ctm; ctm = new DOMMatrix(); deep++; wrap('<g>', () => go(p)); deep--; ctm = was; const inside = out.pop(); let k = out.length; const body = [inside]; while (k > 0) { const l = out.pop(); body.unshift(l); k--; if (l === '<g>') break; } defs.push(`<clipPath id="${id}c"><rect width="${SHEET}" height="${SHEET}"/></clipPath>`, `<g id="${id}" clip-path="url(#${id}c)">${body.join('')}</g>`); for (const m of places) out.push(`<use href="#${id}" xlink:href="#${id}" transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(5)).join(' ')})"/>`); },
-        field(f, inks) { // one shape for each ink, each tucked a little under the next so no gaps show
+        field(f, inks) { plain = false; // a traced picture only covers what this view shows, so its mask cannot be shared
+          // one shape for each ink, each tucked a little under the next so no gaps show
           const back = ctm.inverse(), see = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => back.transformPoint({ x, y })), xs = see.map(q => q.x), ys = see.map(q => q.y), wide = max(max(...xs) - min(...xs), max(...ys) - min(...ys)), N = 1100, lo = min(...xs) - wide * .012, down = min(...ys) - wide * .012, step = wide * 1.024 / (N - 1), // only as much of the plane as the page shows
             v = new Float32Array(N * N), h = new Float32Array(N * N), n = inks.length; for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) v[k++] = f(lo + i * step, down + j * step);
           if (recolor) inks = inks.map(recolor); if (lift === null || inks[0] !== lift) p.flood(inks[0]); for (let c = 1; c < n; c++) { const half = c < n - 1 ? .75 : .5; for (let k = 0; k < h.length; k++) { const x = k % N, y = k / N | 0; if (!x || !y || x === N - 1 || y === N - 1) { h[k] = -.01; continue; } let d = v[k] - c - half; d -= n * round(d / n); h[k] = half - abs(d) || 1e-7; } p.fill(outline(h, N, lo, step, down), inks[c], false, 'evenodd'); }
