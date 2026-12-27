@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quadrat</title>
+<style>
+  :root { --ink: #1d1b19; --paper: #efece4; --mark: #b4502a; --deep: #8a3a1c; --tint: #f3c6a8; --h: 28px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: #d9d5cb; color: var(--ink); font: 12px/1 ui-monospace, Menlo, Consolas, monospace; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
+  #stage { flex: 1; min-height: 180px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
+  canvas { display: block; background: #fff; }
+  #view { width: min(100cqw, 100cqh, 900px); height: auto; aspect-ratio: 1; }
+  #sheet { width: 100%; height: 100%; overflow: auto; display: grid; gap: var(--gap); justify-content: center; align-content: safe center; grid-template-columns: repeat(var(--cols), var(--cell)); --gap: 6px; }
+  #sheet p { grid-column: 1 / -1; text-align: center; }
+  .card { position: relative; width: var(--cell); height: var(--cell); }
+  .card > button { border: 0; padding: 0; background: none; }
+  .card .pic { width: 100%; height: 100%; } .card canvas { width: 100%; height: 100%; }
+  .card .pic:hover { outline: 2px solid #dd8a5e; }
+  .card.won .pic { outline: 3px solid var(--mark); }
+  #sheet.tray .card:not(.won) canvas { opacity: .25; }
+  #sheet.picking .card .open { display: none; } #sheet.picking .card:not(.picked) canvas { opacity: .6; } #sheet.picking .card .pic { outline: 0; } #sheet.picking .card.picked .pic { outline: 4px solid var(--ink); }
+  .card .kin { left: 0; right: auto !important; }
+  .card .open { position: absolute; right: 0; top: 0; width: 22px; height: 22px; background: var(--paper); opacity: 0; }
+  .card .fav { width: 26px; height: 26px; } .card.won .fav { opacity: 1; background: var(--mark); color: #fff; } .card.won .fav path { fill: currentColor; }
+  .card:hover .open, .card .open:focus-visible { opacity: 1; } .card .open:hover { background: var(--mark); color: #fff; }
+  @media (hover: none) { .card .open { opacity: .85; } }
+  [hidden] { display: none !important; }
+  #panel { position: relative; width: 100%; max-width: 620px; display: grid; gap: 6px; }
+  .row { display: grid; gap: 6px; align-items: center; }
+  #controls { grid-template-columns: var(--h) 1fr auto var(--h) auto; }
+  #scene { display: flex; flex-wrap: wrap; } #style-box { flex: 1 1 90px; } #winners { min-width: 52px; }
+  #colours { grid-template-columns: repeat(10, 1fr); }
+  svg { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; pointer-events: none; }
+  input, button, select { font: inherit; color: inherit; margin: 0; border-radius: 0; }
+  button, .box { height: var(--h); border: 1.5px solid var(--ink); background: var(--paper); display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; min-width: 0; cursor: pointer; }
+  #back, #grid { padding: 0; }
+  #star { height: 100%; border: 0; background: none; padding: 0 8px; } #star:hover { color: var(--mark); background: var(--tint); } #star[aria-pressed=true] { color: var(--mark); } #star[aria-pressed=true] path, #winners path { fill: currentColor; }
+  button:hover, .box:hover { background: var(--tint); border-color: var(--mark); color: var(--deep); }
+  button:active, button[aria-pressed=true] { background: var(--mark); border-color: var(--mark); color: #fff; }
+  button:disabled { opacity: .35; cursor: default; background: var(--paper); border-color: var(--ink); color: inherit; }
+  .box { padding: 0 7px; position: relative; } .box select { appearance: none; -webkit-appearance: none; border: 0; background: none; flex: 1; min-width: 0; height: 100%; padding: 0 16px 0 0; cursor: pointer; outline: 0; }
+  .box.pick::after { content: ''; position: absolute; right: 9px; top: 50%; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+  #name, #name:hover { background: #fff; padding: 0; cursor: text; color: inherit; }
+  #seed { flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 8px; outline: 0; }
+  #go { height: 100%; border: 0; background: none; color: var(--mark); padding: 0 7px; }
+  #colours input { position: absolute; opacity: 0; width: 1px; height: 1px; } #colours label { position: relative; height: 22px; display: grid; align-items: center; cursor: pointer; }
+  #colours span { display: grid; place-items: center; height: 16px; border: 1.5px solid var(--ink); background: var(--paper); font-size: 10px; } #colours label:hover span { outline: 2px solid #dd8a5e; outline-offset: 1px; }
+  #colours input:checked + span, :focus-visible, .box:focus-within, #colours input:focus-visible + span { outline: 2px solid var(--mark); outline-offset: 1px; }
+  #bar { position: absolute; top: -6px; left: 0; height: 2px; width: 0; background: var(--mark); }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (pointer: coarse) { :root { --h: 38px; } input, select { font-size: 16px; } }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view" width="1200" height="1200" role="img" aria-label="Generated cover"></canvas><div id="sheet" hidden></div></div>
+<div id="panel">
+  <i id="bar" aria-hidden="true"></i>
+  <form id="controls" class="row">
+    <button type="button" id="back" title="Back (left arrow)" aria-label="Back" disabled><svg viewBox="0 0 16 16"><path d="M13 8H3M7 4 3 8l4 4"/></svg></button>
+    <div id="name" class="box"><input id="seed" autocomplete="off" spellcheck="false" maxlength="200" aria-label="Seed"><button id="go" title="Draw this seed" aria-label="Draw this seed" hidden><svg viewBox="0 0 16 16"><path d="M13 3v6H4M7 6 4 9l3 3"/></svg></button><button type="button" id="star" title="Star this one (S)" aria-label="Star this one" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg></button></div>
+    <button type="button" id="random" title="New seed (right arrow)">New</button>
+    <button type="button" id="grid" title="Grid (G)" aria-label="Grid" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z"/></svg></button>
+    <button type="button" id="winners" title="Winners (W)" aria-label="Winners" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg><span id="tally">0</span></button>
+  </form>
+  <div id="scene" class="row">
+    <label class="box pick" id="style-box" title="Style"><select id="style" aria-label="Style"><option value="seed">Any style</option><option value="plate">Plate</option><option value="chart">Chart</option><option value="specimen">Specimen</option><option value="vista">Vista</option><option value="spiro">Spiro</option><option value="freakout">Freakout</option></select></label>
+    <label class="box pick" id="count-box" title="Thumbnails per grid" hidden><select id="count" aria-label="Thumbnails per grid"><option>12</option><option selected>48</option><option>120</option></select></label>
+    <button type="button" id="copy" title="Copy the list. Paste a list here to bring it back." hidden>Copy</button>
+    <button type="button" id="mutate" title="A grid of relatives, near and far (M)">Mutate</button>
+    <label class="box pick" title="Raster finish. Not used in an SVG."><select id="finish" aria-label="Raster finish"><option value="print">Print</option><option value="flat">Flat</option><option value="copier">Copier</option><option value="swap">Copier: swap</option><option value="slab">Copier: slab</option><option value="coarse">Coarse</option><option value="edges">Edges</option></select></label>
+    <label class="box pick" title="PNG size in pixels, or SVG with layers"><select id="size" aria-label="Export size"><option>1200</option><option selected>3000</option><option value="6000">6000 !</option><option value="svg">SVG</option></select></label>
+    <button type="button" id="save" title="Download"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><span id="save-text"></span></button>
+  </div>
+  <div id="colours" class="row" role="radiogroup" aria-label="Palette"></div>
+  <span id="status" role="status"></span>
+</div>
+
+<!-- ENGINE: knows nothing about the page. Workers run this same block. -->
+<script id="engine">
+/*ENGINE*/
+</script>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id), PREVIEW = 1200, TILE = 750, HOLD = 12, SHELF = 12e6; // HOLD: planned pictures each core remembers. SHELF: pixels of thumbnails kept
+  const view = $('view'), ctx = view.getContext('2d'), trail = [];
+  let now = null, palette = 'seed', cards = [], past = [], turn = 0, parent = null, origin = '', mode = 'one'; // mode: one, grid or tray
+
+  // ---- each core prints tiles. Planning a picture is the slow part, so a core keeps its last few plans,
+  // and work goes first to a core that already knows the picture. A finish needs no new plan.
+  const code = $('engine').textContent + `
+    const plans = new Map(); onmessage = e => { const { n, key, spec, finish, size, x, y, w, h } = e.data;
+      try { let P = plans.get(key); if (P) plans.delete(key); else P = Quadrat.plan(spec); plans.set(key, P); if (plans.size > ${HOLD}) plans.delete(plans.keys().next().value); const img = Quadrat.print({ ...P, finish }, size, x, y, w, h); postMessage({ n, img }, [img.data.buffer]); } catch (err) { postMessage({ n, error: String(err) }); } };`;
+  let crew = [], queue = [], count = 0; const waiting = new Map();
+  try { const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); for (let i = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)); i > 0; i--) { const w = new Worker(url); w.knows = []; w.onmessage = e => { w.busy = false; settle(e.data); hand(); }; w.onerror = () => { crew = []; const left = [...waiting.values()]; queue = left.map(v => v.job); hand(); }; crew.push(w); } } catch { crew = []; }
+  function settle({ n, img, error }) { const v = waiting.get(n); if (!v) return; waiting.delete(n); error ? v.no(new Error(error)) : v.ok(img); }
+  function hand() {
+    if (crew.length) { for (const w of crew) if (!w.busy && queue.length) { const seen = j => (j ? crew.some(c => c.knows.includes(j.key)) : true); let at = queue.findIndex(j => w.knows.includes(j.key)); if (at < 0) at = queue.findIndex(j => !seen(j)); if (at < 0) at = 0; const j = queue.splice(at, 1)[0]; w.knows = [...w.knows.filter(k => k !== j.key), j.key].slice(-HOLD); w.busy = true; w.postMessage(j); } return; }
+    const j = queue.shift(); if (j) setTimeout(() => { try { settle({ n: j.n, img: Quadrat.print({ ...Quadrat.plan(j.spec), finish: j.finish }, j.size, j.x, j.y, j.w, j.h) }); } catch (e) { settle({ n: j.n, error: String(e) }); } hand(); }); // no workers: one core does it all
+  }
+  const tile = (spec, finish, size, x, y, w, h) => new Promise((ok, no) => { const job = { n: ++count, key: name(spec), spec, finish, size, x, y, w, h }; waiting.set(job.n, { ok, no, job }); queue.push(job); hand(); });
+  function drop() { for (const j of queue) waiting.delete(j.n); queue = []; } // forget work nobody is waiting for
+  const name = w => [w.seed, w.style, w.palette].join('|');
+  async function render(spec, size, c, wide, tall, on = () => {}, live = () => true) {
+    spec = Quadrat.settle(spec); const finish = $('finish').value, jobs = []; let k = 0;
+    for (let y = 0; y < size; y += tall) for (let x = 0; x < size; x += wide) jobs.push(tile(spec, finish, size, x, y, Math.min(wide, size - x), Math.min(tall, size - y)).then(img => { if (live()) { c.putImageData(img, x, y); on(++k / jobs.length); } }));
+    await Promise.all(jobs);
+  }
+  // Finished thumbnails stay on a shelf, so going back to a grid or to the winners is not a new job.
+  const shelf = new Map(); let stock = 0;
+  const label = (w, px) => `${name(w)}|${$('finish').value}|${px}`;
+  function thumb(spec, px, on) {
+    const w = Quadrat.settle(spec), id = label(w, px), old = shelf.get(id); if (old) { shelf.delete(id); shelf.set(id, old); on(); return old; }
+    const c = document.createElement('canvas'); c.width = c.height = px;
+    render(w, px, c.getContext('2d'), px, px).then(() => { on(); if (shelf.has(id)) return; shelf.set(id, c); stock += px * px; for (const [k, v] of shelf) { if (stock <= SHELF) break; shelf.delete(k); stock -= v.width * v.width; } }, e => { c.title = String(e); on(); });
+    return c;
+  }
+
+  // ---- what is asked for: a seed, and anything the seed is not allowed to decide.
+  // A later version can add `traits` measured from a sound file here.
+  const recipe = seed => ({ seed, style: $('style').value, palette });
+  const progress = v => { $('bar').style.width = v < 1 ? v * 100 + '%' : 0; };
+  let busy = false, stop = false;
+
+  // ---- winners. A star keeps the look it was given for, whatever the menus say later.
+  const KEY = 'quadrat-winners', OLD = 'covers-winners', same = (a, b) => a.seed.toLowerCase() === b.seed.toLowerCase() && a.style === b.style && a.palette === b.palette, clean = a => (Array.isArray(a) ? a : []).filter(w => w && typeof w.seed === 'string' && w.seed && Quadrat.STYLES.includes(w.style) && Quadrat.PALETTES[w.palette]);
+  const load = () => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD))); } catch { return []; } };
+  let winners = load();
+  const starred = spec => { const w = Quadrat.settle(spec); return winners.some(v => same(v, w)); };
+  function star(spec) { const w = Quadrat.settle(spec), on = !starred(w); winners = on ? [...winners, w] : winners.filter(v => !same(v, w)); keep(); return on; }
+  function keep() { try { localStorage.setItem(KEY, JSON.stringify(winners)); } catch {} dress(); }
+  addEventListener('storage', e => { if (e.key === KEY) { winners = load(); dress(); } });
+
+  // Puts the controls in step with what is on show.
+  function dress() {
+    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; if (mode !== 'tray') picks = null; $('sheet').className = mode + (picks ? ' picking' : ''); $('mutate').textContent = mode === 'grid' && parent?.pair ? 'Breed' : mode !== 'tray' ? 'Mutate' : !picks ? 'Breed' : picks.length ? 'One more' : 'Pick two'; $('mutate').title = mode === 'tray' ? 'Pick two winners and mix them (B)' : mode === 'grid' && parent?.pair ? 'Another litter from the same two (M)' : 'A grid of relatives, near and far (M)'; $('mutate').setAttribute('aria-pressed', !!picks); $('count-box').hidden = mode !== 'grid'; $('copy').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
+    $('grid').setAttribute('aria-pressed', mode === 'grid'); $('winners').setAttribute('aria-pressed', mode === 'tray'); $('tally').textContent = winners.length; $('star').setAttribute('aria-pressed', !!now && starred(now));
+    $('save').disabled = !busy && (mode === 'grid' || mode === 'tray' && !winners.length); $('copy').disabled = !winners.length; $('save-text').textContent = busy ? 'Stop' : mode === 'tray' ? 'All ' + winners.length : 'Save'; $('mutate').disabled = busy || mode === 'tray' && winners.length < 2 || mode === 'grid' && !parent; $('back').disabled = mode === 'grid' ? !past.length : mode === 'one' ? !trail.length && !origin : false;
+    for (const id of ['size', 'finish', 'style', 'count', 'random', 'grid', 'winners', 'seed']) $(id).disabled = busy;
+  }
+
+  async function draw(what, back) { // a seed, or a whole recipe
+    if (busy) return; const spec = typeof what === 'string' ? recipe(what.trim() || Quadrat.randomSeed()) : what; if (!back && now && now.seed !== spec.seed) trail.push(now);
+    now = spec; mode = 'one'; origin = ''; $('seed').value = now.seed; $('go').hidden = true; note(); const w = Quadrat.settle(now); view.title = `${w.style}, ${w.palette}`; dress();
+    const id = ++turn; drop(); progress(.02); const quick = [...shelf].reverse().find(([k]) => k.startsWith(`${name(w)}|${$('finish').value}|`)); if (quick) ctx.drawImage(quick[1], 0, 0, PREVIEW, PREVIEW); // the thumbnail stands in until the real one is ready
+    await render(w, PREVIEW, ctx, PREVIEW, Math.ceil(PREVIEW / Math.max(1, Math.min(6, crew.length))), v => { if (id === turn) progress(v); }, () => id === turn).catch(e => { if (id === turn) { progress(1); $('status').textContent = String(e); } });
+  }
+
+  // ---- many at once: how a cover really gets seen. Tap to star, corner to open.
+  let shown = [], picks = null; // picks: the winners chosen for breeding so far, while choosing
+  function fit() { // the biggest thumbnails that fit without scrolling, down to a size you can still judge
+    if (mode === 'one' || !shown.length) return 0; const W = $('stage').clientWidth, H = $('stage').clientHeight, n = shown.length, gap = 6, least = innerWidth < 600 ? 84 : 76; let best = 0, cols = 1;
+    for (let c = 1; c <= n; c++) { const cell = Math.floor(Math.min((W - 8 - gap * (c - 1)) / c, (H - 8 - gap * (Math.ceil(n / c) - 1)) / Math.ceil(n / c))); if (cell > best) { best = cell; cols = c; } }
+    if (best < least) { cols = Math.max(1, Math.floor((W - 18 + gap) / (least + gap))); best = Math.floor((W - 18 - gap * (cols - 1)) / cols); }
+    best = Math.min(best, 420); $('sheet').style.setProperty('--cols', cols); $('sheet').style.setProperty('--cell', best + 'px'); return best;
+  }
+  function lay(specs) {
+    const id = ++turn, box = $('sheet'); drop(); progress(1); shown = specs; box.textContent = ''; dress(); if (!specs.length) { box.innerHTML = '<p>Nothing starred yet. Open the grid and star the ones you like.</p>'; $('sheet').style.setProperty('--cols', 1); return; }
+    const px = Math.max(150, Math.min(480, Math.round(fit() * Math.min(2, devicePixelRatio || 1)))); let k = 0;
+    for (const spec of specs) {
+      const d = document.createElement('div'), b = document.createElement('button'), o = document.createElement('button'), w = Quadrat.settle(spec), c = thumb(w, px, () => { if (id === turn) progress(++k / specs.length); }); d.className = 'card'; b.type = o.type = 'button'; b.className = 'pic'; o.className = 'open';
+      b.title = `${w.seed} (${w.style}, ${w.palette})`; b.setAttribute('aria-label', 'Open ' + b.title); o.className = 'open fav'; o.title = 'Star'; o.setAttribute('aria-label', 'Star ' + w.seed); o.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 2l1.800 4 4.200.400-3.200 2.900 1 4.200L8 11.300 4.200 13.500l1-4.200L2 6.400 6.200 6z"/></svg>';
+      const win = on => { d.classList.toggle('won', on); o.setAttribute('aria-pressed', on); }; win(starred(w)); o.onclick = () => { if (!busy) win(star(spec)); }; b.onclick = () => { if (picks) return choose(w, d); const from = mode; draw(spec); origin = from; dress(); }; const kin = document.createElement('button'); kin.type = 'button'; kin.className = 'open kin'; kin.title = 'Mutate'; kin.setAttribute('aria-label', 'Mutate ' + w.seed); kin.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 14V9M8 9 3.500 3M8 9l4.500-6M8 9V3"/></svg>'; kin.onclick = () => mutate(spec); b.append(c); d.append(b, o, kin); box.append(d);
+    }
+  }
+  // A hand of cards is seeds, or a family: the parent first, then its relatives.
+  function keepHand() { if (cards.length) past.push([cards, parent]); if (past.length > 30) past.shift(); }
+  function deal() { if (busy) return; keepHand(); parent = null; cards = Array.from({ length: +$('count').value }, Quadrat.randomSeed); grid(); }
+  function mutate(spec) {
+    if (busy) return; const w = Quadrat.settle(spec), born = Quadrat.settle({ seed: w.seed }), own = born.palette === w.palette; keepHand(); parent = { seed: w.seed, style: born.style === w.style ? 'any' : w.style, // a style nobody chose is free to change
+       palette: own ? 'seed' : w.palette };
+    const kids = [], seen = new Set(), n = +$('count').value; while (kids.length < n - 1) for (const d of [kids.length % 2, 2, 3, 4, 5, 6, 7, 8, 9].sort(() => Math.random() - .5)) { let k; do k = Math.floor(Math.random() * 1000) * 10 + d; while (!k || seen.has(k)); seen.add(k); kids.push(k); } cards = [w.seed, ...kids.slice(0, n - 1).map(k => `${w.seed} alt ${k}`)]; grid(); // every kind of relative, evenly dealt
+  }
+  // Two winners and their children. The parents come first, as they were starred.
+  function choose(w, card) { const i = picks.indexOf(w); if (i < 0) picks.push(w); else picks.splice(i, 1); card.classList.toggle('picked', i < 0); if (picks.length === 2) breed(...picks); else dress(); }
+  function breed(a, b) {
+    if (busy) return; keepHand(); parent = { pair: [a, b] }; const kids = [], seen = new Set(), n = +$('count').value; while (kids.length < n - 2) for (const d of [...Array(12).keys()].sort(() => Math.random() - .5)) { let k; do k = Math.floor(Math.random() * 800) * 12 + d; while (seen.has(k)); seen.add(k); kids.push(k); }
+    cards = [a, b, ...kids.slice(0, n - 2).map(k => Quadrat.breed(a, b, k))]; grid();
+  }
+  const litter = () => parent.pair ? breed(...parent.pair) : mutate(parent);
+  function grid() { if (busy) return; mode = 'grid'; lay(cards.map(c => typeof c === 'object' ? c : parent?.pair ? { seed: c, style: 'seed', palette } : parent ? { seed: c, style: parent.style, palette: palette === 'seed' ? parent.palette : palette } : recipe(c))); $('sheet').scrollTop = 0; }
+  function tray() { if (busy) return; mode = 'tray'; lay([...winners]); }
+  const again = () => mode === 'grid' ? grid() : mode === 'one' ? draw(now.seed, true) : dress(), fresh = () => mode === 'one' ? draw(Quadrat.randomSeed()) : mode === 'grid' ? deal() : cards.length ? grid() : deal();
+  function back() { if (busy) return; if (mode === 'grid') { if (past.length) { [cards, parent] = past.pop(); grid(); } } else if (mode === 'tray') draw(now, true); else if (origin) { trail.pop(); origin === 'tray' ? tray() : grid(); } else if (trail.length) draw(trail.pop(), true); }
+
+  // The list as text, one winner a line, and back again.
+  async function copy() {
+    const text = winners.map(w => [w.seed, w.style, w.palette].join(', ')).join('\n'); let ok = true;
+    try { await navigator.clipboard.writeText(text); } catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); }
+    $('copy').textContent = ok ? 'Copied' : 'Failed'; setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
+  }
+  addEventListener('paste', e => {
+    if (mode !== 'tray' || busy || e.target.matches('input')) return; const found = clean(e.clipboardData.getData('text').split(/\r?\n/).map(l => { const p = l.split(',').map(v => v.trim()); return p.length < 3 ? null : { palette: p.pop(), style: p.pop(), seed: p.join(', ') }; }));
+    for (const w of found) if (!winners.some(v => same(v, w))) winners.push(w); keep(); tray();
+  });
+
+  // ---- saving. The file carries its own recipe, and says 300 dpi.
+  const crcs = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ n >>> 1 : n >>> 1; return n >>> 0; });
+  function chunk(type, data) { const b = new Uint8Array(data.length + 12), v = new DataView(b.buffer); v.setUint32(0, data.length); b.set([...type].map(c => c.charCodeAt(0)), 4); b.set(data, 8); let c = ~0; for (let i = 4; i < b.length - 4; i++) c = crcs[(c ^ b[i]) & 255] ^ c >>> 8; v.setUint32(b.length - 4, ~c >>> 0); return b; }
+  async function stamp(blob, text) {
+    const phys = new Uint8Array(9), v = new DataView(phys.buffer); v.setUint32(0, 11811); v.setUint32(4, 11811); phys[8] = 1; // dots per metre
+    const note = new TextEncoder().encode('Description\0\0\0\0\0' + text); return new Blob([blob.slice(0, 33), chunk('pHYs', phys), chunk('iTXt', note), blob.slice(33)], { type: 'image/png' });
+  }
+  // Long family trees make long names. Past 90 letters a name keeps its start and a code; the whole seed is inside the file.
+  function short(seed) { const s = seed.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'seed'; if (s.length <= 90) return s; let h = 0; for (const c of seed) h = Math.imul(h, 31) + c.codePointAt(0) >>> 0; return [...s].slice(0, 60).join('').replace(/-+$/, '') + '-' + h.toString(36); }
+  async function save() {
+    if (busy) { stop = true; drop(); return; }
+    const vector = $('size').value === 'svg', size = vector ? 0 : +$('size').value, finish = $('finish').value, jobs = mode === 'tray' ? [...winners] : [Quadrat.settle(now)]; busy = true; stop = false; ++turn; drop(); dress(); let c = null, failed = '';
+    try {
+      if (!vector) { c = document.createElement('canvas'); c.width = c.height = size; } const x = c && c.getContext('2d'), halt = new Promise((_, no) => { const t = setInterval(() => { if (stop || !busy) { clearInterval(t); no(new Error('stopped')); } }, 100); }); halt.catch(() => {});
+      for (let i = 0; i < jobs.length; i++) {
+        const w = jobs[i]; $('status').textContent = `Printing ${i + 1} of ${jobs.length}`;
+        let file, end; if (vector) { progress(Math.max(.02, i / jobs.length)); await new Promise(ok => setTimeout(ok, 30)); if (stop) break; file = new Blob([Quadrat.svg(w)], { type: 'image/svg+xml' }); end = '.svg'; }
+        else {
+          await Promise.race([render(w, size, x, TILE, TILE, v => progress(Math.min(.999, (i + v * .95) / jobs.length)), () => !stop), halt]);
+          const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); if (!blob) throw new Error('This browser cannot hold a picture that large. Try a smaller size.'); if (stop) break;
+          file = await stamp(blob, `quadrat ${Quadrat.VERSION} | seed: ${w.seed} | style: ${w.style} | palette: ${w.palette} | finish: ${finish}`); end = `${finish === 'print' ? '' : '-' + finish}-${size}.png`;
+        }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = `${short(w.seed)}-${w.style}-${w.palette.toLowerCase()}-v${Quadrat.VERSION}${end}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        if (i < jobs.length - 1) await new Promise(ok => setTimeout(ok, 400)); // browsers drop downloads that come too fast
+      }
+    } catch (e) { if (!stop) failed = e.message; }
+    if (c) c.width = c.height = 0; const cut = stop; busy = stop = false; progress(1); dress(); $('status').textContent = failed || (cut ? 'Stopped' : 'Saved'); if (failed) alert(failed);
+  }
+
+  // ---- the address holds the recipe
+  function note() { const q = [encodeURIComponent(now.seed)]; if (now.style !== 'seed') q.push('style=' + now.style); if (now.palette !== 'seed') q.push('color=' + now.palette); if ($('finish').value !== 'print') q.push('finish=' + $('finish').value); try { history.replaceState(null, '', '#' + q.join('&')); } catch {} }
+  function read() { const [s, ...rest] = location.hash.slice(1).split('&'), q = Object.fromEntries(rest.map(v => v.split('='))); $('style').value = Quadrat.STYLES.includes(q.style) ? q.style : 'seed'; $('finish').value = Quadrat.FINISHES.includes(q.finish) ? q.finish : 'print'; palette = Quadrat.PALETTES[q.color] ? q.color : 'seed'; document.querySelector(`#colours input[value="${palette}"]`).checked = true; try { return decodeURIComponent(s); } catch { return ''; } }
+
+  for (const [name, c] of [['seed', null], ...Object.entries(Quadrat.PALETTES)]) {
+    const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'); l.title = c ? name : 'Any palette'; r.type = 'radio'; r.name = 'colour'; r.value = name; r.setAttribute('aria-label', l.title);
+    if (c) s.style.background = `linear-gradient(90deg, ${c.slice(1).map((v, i) => `${v} ${i * 20}% ${i * 20 + 20}%`).join(',')})`; else s.textContent = '?'; l.append(r, s); $('colours').append(l); r.onchange = () => { palette = name; again(); };
+  }
+  $('seed').oninput = () => { $('go').hidden = mode === 'one' && $('seed').value.trim() === now.seed; };
+  $('controls').onsubmit = e => { e.preventDefault(); draw($('seed').value); };
+  $('random').onclick = fresh; $('back').onclick = back; $('grid').onclick = () => mode === 'grid' ? draw(now, true) : cards.length ? grid() : deal(); $('winners').onclick = () => mode === 'tray' ? draw(now, true) : tray(); $('star').onclick = () => { if (!busy) star(now); };
+  $('style').onchange = () => mode === 'grid' && parent ? deal() : again(); $('count').onchange = () => parent ? litter() : deal(); $('mutate').onclick = () => { if (mode === 'tray') { picks = picks ? null : []; for (const c of document.querySelectorAll('.picked')) c.classList.remove('picked'); dress(); } else if (mode === 'one') mutate(now); else litter(); }; $('finish').onchange = () => mode === 'grid' ? grid() : mode === 'tray' ? tray() : draw(now, true); $('save').onclick = save; $('copy').onclick = copy;
+  addEventListener('resize', fit);
+  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'arrowright') { e.preventDefault(); fresh(); } if (k === 'arrowleft') { e.preventDefault(); back(); } if (k === 'g') $('grid').click(); if (k === 'w') $('winners').click(); if (k === 'm' && mode !== 'tray' || k === 'b' && mode === 'tray') $('mutate').click(); if (k === 'escape' && picks) $('mutate').click(); if (k === 's' && mode === 'one') $('star').click(); });
+  addEventListener('hashchange', () => draw(read()));
+  draw(read());
+})();
+</script>
+</body>
+</html>

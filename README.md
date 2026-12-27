@@ -24,7 +24,11 @@ Or open `index.html` on your own computer. There is nothing to install.
 The filename holds seed, style, palette and generator version. Past 90 letters the seed is cut short there and given a code. The PNG's Description field, and the SVG's `desc`, always hold the whole recipe.
 A seed gives the same picture only for as long as the generator is unchanged, so raise `VERSION` in the engine whenever a change alters old seeds. Earlier versions are in git, and version 0.9.1 is still running at https://superbunker.github.io/quadrat/0.9.1/ for pictures starred before the shapes changed. It has Breed too, and draws old seeds as it always did. Both pages share one list of winners.
 
+## Changing it
+Edit the pieces in `src`, then run `python3 src/build.py` to make `index.html`. Do not edit `index.html` itself. `src/exact.py` compares two builds and says whether any picture changed, so a tidy-up can be proved harmless. The 0.9.1 page is a finished file with no pieces here.
+
 ## How it works
+- Planning a picture is slow and printing it is quick. Each core remembers its last few plans, and the page keeps finished thumbnails (`shelf`), so nothing is drawn twice without a reason.
 - The `engine` script block makes the picture and knows nothing about the page; the block after it runs the page.
 - Everything is drawn in a unit square, so preview and export are the same drawing at different sizes.
 - Drawing goes onto separate ink plates (key plus four colours), then `print` lays them on paper with slight misregistration and grain.
