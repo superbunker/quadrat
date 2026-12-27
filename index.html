@@ -69,6 +69,7 @@
     <label class="box pick" id="style-box" title="Style"><select id="style" aria-label="Style"><option value="seed">Any style</option><option value="plate">Plate</option><option value="chart">Chart</option><option value="specimen">Specimen</option><option value="vista">Vista</option><option value="spiro">Spiro</option><option value="freakout">Freakout</option></select></label>
     <label class="box pick" id="count-box" title="Thumbnails per grid" hidden><select id="count" aria-label="Thumbnails per grid"><option>12</option><option selected>48</option><option>120</option></select></label>
     <button type="button" id="copy" title="Copy the list. Paste a list here to bring it back." hidden>Copy</button>
+    <button type="button" id="clear" title="Empty the list" hidden>Clear</button>
     <button type="button" id="image" title="Add a picture of your own, to breed with a winner. It stays on this device." hidden>Image</button><input type="file" id="files" accept="image/*" multiple hidden>
     <button type="button" id="mutate" title="A grid of relatives, near and far (M)">Mutate</button>
     <label class="box pick" title="Raster finish. Not used in an SVG."><select id="finish" aria-label="Raster finish"><option value="print">Print</option><option value="flat">Flat</option><option value="copier">Copier</option><option value="swap">Copier: swap</option><option value="slab">Copier: slab</option><option value="coarse">Coarse</option><option value="edges">Edges</option></select></label>
@@ -83,7 +84,7 @@
 <script id="engine">
 const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.16', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.17', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
@@ -1326,7 +1327,14 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   // ---- winners. A star keeps the look it was given for, whatever the menus say later.
   const KEY = 'quadrat-winners', OLD = 'covers-winners', same = (a, b) => a.seed.toLowerCase() === b.seed.toLowerCase() && a.style === b.style && a.palette === b.palette, clean = a => (Array.isArray(a) ? a : []).filter(w => w && typeof w.seed === 'string' && w.seed && Quadrat.KINDS.includes(w.style) && Quadrat.PALETTES[w.palette]);
   const load = () => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD))); } catch { return []; } };
-  let winners = load();
+  let winners = load(), sure = false, calm = 0; // sure: Clear has been tapped once
+  // Clearing takes two taps, and the last list cleared is kept so an empty tray can have it back.
+  const CLEARED = 'quadrat-cleared', cleared = () => { try { return clean(JSON.parse(localStorage.getItem(CLEARED))); } catch { return []; } };
+  function clear() {
+    clearTimeout(calm); if (busy) return; if (!winners.length) { winners = cleared(); keep(); tray(); return; }
+    if (!sure) { sure = true; calm = setTimeout(() => { sure = false; dress(); }, 4000); return dress(); }
+    try { localStorage.setItem(CLEARED, JSON.stringify(winners)); } catch { sure = false; dress(); return say('This browser couldn\u2019t keep a copy to undo with, so nothing was cleared.'); } winners = []; keep(); tray();
+  }
   const starred = spec => { const w = Quadrat.settle(spec); return winners.some(v => same(v, w)); };
   function star(spec) { const w = Quadrat.settle(spec), on = !starred(w); winners = on ? [...winners, w] : winners.filter(v => !same(v, w)); keep(); return on; }
   function keep() { try { localStorage.setItem(KEY, JSON.stringify(winners)); } catch {} dress(); }
@@ -1334,7 +1342,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
 
   // Puts the controls in step with what is on show.
   function dress() {
-    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; if (mode !== 'tray') picks = null; $('sheet').className = mode + (picks ? ' picking' : ''); $('mutate').textContent = mode === 'grid' && parent?.pair ? 'Breed' : mode !== 'tray' ? 'Mutate' : !picks ? 'Breed' : picks.length ? 'One more' : 'Pick two'; $('mutate').title = mode === 'tray' ? 'Pick two winners and mix them (B)' : mode === 'grid' && parent?.pair ? 'Another litter from the same two (M)' : 'A grid of relatives, near and far (M)'; $('mutate').setAttribute('aria-pressed', !!picks); $('count-box').hidden = mode !== 'grid'; $('copy').hidden = $('image').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
+    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; if (mode !== 'tray') picks = null; $('sheet').className = mode + (picks ? ' picking' : ''); $('mutate').textContent = mode === 'grid' && parent?.pair ? 'Breed' : mode !== 'tray' ? 'Mutate' : !picks ? 'Breed' : picks.length ? 'One more' : 'Pick two'; $('mutate').title = mode === 'tray' ? 'Pick two winners and mix them (B)' : mode === 'grid' && parent?.pair ? 'Another litter from the same two (M)' : 'A grid of relatives, near and far (M)'; $('mutate').setAttribute('aria-pressed', !!picks); $('count-box').hidden = mode !== 'grid'; $('copy').hidden = $('image').hidden = $('clear').hidden = mode !== 'tray'; if (mode !== 'tray' || !winners.length) sure = false; $('clear').textContent = sure ? `Clear ${winners.length}?` : winners.length || !cleared().length ? 'Clear' : 'Undo'; $('clear').title = winners.length ? 'Empty the list' : 'Bring back the list you cleared'; $('clear').disabled = busy || !winners.length && !cleared().length; $('star').hidden = mode !== 'one';
     $('grid').setAttribute('aria-pressed', mode === 'grid'); $('winners').setAttribute('aria-pressed', mode === 'tray'); $('tally').textContent = winners.length; $('star').setAttribute('aria-pressed', !!now && starred(now));
     $('save').disabled = !busy && (mode === 'grid' || mode === 'tray' && !winners.length); $('copy').disabled = !winners.length; $('save-text').textContent = busy ? 'Stop' : mode === 'tray' ? 'All ' + winners.length : 'Save'; $('mutate').disabled = busy || mode === 'tray' && winners.length < 2 || mode === 'grid' && !parent; $('back').disabled = mode === 'grid' ? !past.length : mode === 'one' ? !trail.length && !origin : false;
     for (const id of ['size', 'finish', 'style', 'count', 'random', 'grid', 'winners', 'seed', 'image']) $(id).disabled = busy;
@@ -1406,7 +1414,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   function hold(v) { if (stash.has(v.key)) return; stash.set(v.key, v); Quadrat.lend(v.key, v.w, v.h, v.data); for (const [k, c] of shelf) if (k.toLowerCase().includes(v.key)) { shelf.delete(k); stock -= c.width * c.width; } }
   let known = false; // true once the kept pictures have been looked up
   async function recall() {
-    try { const used = new Set(winners.flatMap(w => Quadrat.borrows(w.seed))), all = await store('readonly', s => s.getAll()), old = all.filter(v => Date.now() - v.at > 30 * DAY && !used.has(v.key)), aging = all.filter(v => Date.now() - v.at > DAY && used.has(v.key)); for (const v of all) if (!old.includes(v)) hold(v);
+    try { const used = new Set([...winners, ...cleared()].flatMap(w => Quadrat.borrows(w.seed))), all = await store('readonly', s => s.getAll()), old = all.filter(v => Date.now() - v.at > 30 * DAY && !used.has(v.key)), aging = all.filter(v => Date.now() - v.at > DAY && used.has(v.key)); for (const v of all) if (!old.includes(v)) hold(v);
       if (old.length || aging.length) await store('readwrite', s => { for (const v of old) s.delete(v.key); for (const v of aging) s.put({ ...v, at: Date.now() }); }); } catch {} // a picture no winner has used for a month is let go
     known = true;
   }
@@ -1471,7 +1479,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   $('seed').oninput = () => { $('go').hidden = mode === 'one' && $('seed').value.trim() === now.seed; };
   $('controls').onsubmit = e => { e.preventDefault(); draw($('seed').value); };
   $('random').onclick = fresh; $('back').onclick = back; $('grid').onclick = () => mode === 'grid' ? draw(now, true) : cards.length ? grid() : deal(); $('winners').onclick = () => mode === 'tray' ? draw(now, true) : tray(); $('star').onclick = () => { if (!busy) star(now); };
-  $('style').onchange = () => mode === 'grid' && parent ? deal() : again(); $('count').onchange = () => parent ? litter() : deal(); $('mutate').onclick = () => { if (mode === 'tray') { picks = picks ? null : []; for (const c of document.querySelectorAll('.picked')) c.classList.remove('picked'); dress(); } else if (mode === 'one') mutate(now); else litter(); }; $('finish').onchange = () => mode === 'grid' ? grid() : mode === 'tray' ? tray() : draw(now, true); $('save').onclick = save; $('copy').onclick = copy;
+  $('style').onchange = () => mode === 'grid' && parent ? deal() : again(); $('count').onchange = () => parent ? litter() : deal(); $('mutate').onclick = () => { if (mode === 'tray') { picks = picks ? null : []; for (const c of document.querySelectorAll('.picked')) c.classList.remove('picked'); dress(); } else if (mode === 'one') mutate(now); else litter(); }; $('finish').onchange = () => mode === 'grid' ? grid() : mode === 'tray' ? tray() : draw(now, true); $('save').onclick = save; $('copy').onclick = copy; $('clear').onclick = clear;
   addEventListener('resize', fit);
   addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'arrowright') { e.preventDefault(); fresh(); } if (k === 'arrowleft') { e.preventDefault(); back(); } if (k === 'g') $('grid').click(); if (k === 'w') $('winners').click(); if (k === 'm' && mode !== 'tray' || k === 'b' && mode === 'tray') $('mutate').click(); if (k === 'escape' && picks) $('mutate').click(); if (k === 's' && mode === 'one') $('star').click(); });
   addEventListener('hashchange', () => draw(read()));
