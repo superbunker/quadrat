@@ -80,7 +80,7 @@
 <script id="engine">
 const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.9', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.9.1', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
@@ -961,7 +961,10 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
         layer: (m, ground, ink, clip, go, through) => { // ground fills stay, so shapes keep their holes
           const as = i => ink === undefined || ink === 'solid' || i === ground ? i : ink, q = { ...p, flood: i => { if (ink === 'solid' || i !== ground) p.flood(as(i)); }, fill: (path, i, over, rule, base) => p.fill(path, as(i), over, rule, ink === undefined || ink === 'solid' ? base : undefined), stroke: (path, i, w, over, cap) => p.stroke(path, as(i), w, over, cap), clip: (path, g2, rule) => p.clip(path, g2, rule), field: (f, inks) => { if (ink !== 'solid') lift = ground; recolor = as; try { p.field(f, inks); } finally { lift = null; recolor = null; } } }; 
           // White where a drawing is, black where it is only its own ground. The shapes stay whole underneath; release the mask to get them back.
-          const masked = (g, draw, body) => { let id = cut.get(draw); if (!id) { id = 'mask' + ++ids; settleDown(); const was = paint, up = out; out = []; paint = i => i === g ? '#000' : '#fff'; plain = true; deep++; draw(p); settleDown(); deep--; const shapes = out; out = up; paint = was; if (plain) cut.set(draw, id); defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${-12 * SHEET}" y="${-12 * SHEET}" width="${25 * SHEET}" height="${25 * SHEET}">${shapes.join('')}</mask>`); } wrap(`<g mask="url(#${id})">`, body); };
+          const masked = (g, draw, body) => {
+            let shapes = cut.get(draw); if (!shapes) { settleDown(); const was = paint, up = out; out = []; paint = i => i === g ? '#000' : '#fff'; plain = true; deep++; draw(p); settleDown(); deep--; const made = out; out = up; paint = was; shapes = 'cut' + ++ids; defs.push(`<g id="${shapes}">${made.join('')}</g>`); if (plain) cut.set(draw, shapes); }
+            const back = ctm.inverse(), see = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => back.transformPoint({ x, y })), xs = see.map(q => q.x), ys = see.map(q => q.y), x = min(...xs), y = min(...ys), w = max(...xs) - x, h = max(...ys) - y, id = 'mask' + ++ids; // no bigger than the page: editors turn masks into pixels
+            defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${n3(x - w * .01)}" y="${n3(y - h * .01)}" width="${n3(w * 1.02)}" height="${n3(h * 1.02)}"><use href="#${shapes}" xlink:href="#${shapes}"/></mask>`); wrap(`<g mask="url(#${id})">`, body); };
           if (through) masked(through.ground, through.go, () => p.move(m, () => go(q))); else if (ink === 'solid') p.move(m, () => go(q)); else p.move(m, () => masked(ground, go, () => go(q))); },
         tile: (cell, places, go) => { const id = 'cell' + ++ids; const was = ctm; ctm = new DOMMatrix(); deep++; wrap('<g>', () => go(p)); deep--; ctm = was; const inside = out.pop(); let k = out.length; const body = [inside]; while (k > 0) { const l = out.pop(); body.unshift(l); k--; if (l === '<g>') break; } defs.push(`<clipPath id="${id}c"><rect width="${SHEET}" height="${SHEET}"/></clipPath>`, `<g id="${id}" clip-path="url(#${id}c)">${body.join('')}</g>`); for (const m of places) out.push(`<use href="#${id}" xlink:href="#${id}" transform="matrix(${m.map((v, i) => +(i > 3 ? v * SHEET : v).toFixed(5)).join(' ')})"/>`); },
         field(f, inks) { plain = false; // a traced picture only covers what this view shows, so its mask cannot be shared
