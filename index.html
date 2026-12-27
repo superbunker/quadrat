@@ -9,7 +9,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body { background: #d9d5cb; color: var(--ink); font: 12px/1 ui-monospace, Menlo, Consolas, monospace; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
-  #stage { flex: 1; min-height: 180px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
+  #stage { flex: 1; min-height: 180px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; position: relative; }
   canvas { display: block; background: #fff; }
   #view { width: min(100cqw, 100cqh, 900px); height: auto; aspect-ratio: 1; }
   #sheet { width: 100%; height: 100%; overflow: auto; display: grid; gap: var(--gap); justify-content: center; align-content: safe center; grid-template-columns: repeat(var(--cols), var(--cell)); --gap: 6px; }
@@ -49,12 +49,13 @@
   #colours span { display: grid; place-items: center; height: 16px; border: 1.5px solid var(--ink); background: var(--paper); font-size: 10px; } #colours label:hover span { outline: 2px solid #dd8a5e; outline-offset: 1px; }
   #colours input:checked + span, :focus-visible, .box:focus-within, #colours input:focus-visible + span { outline: 2px solid var(--mark); outline-offset: 1px; }
   #bar { position: absolute; top: -6px; left: 0; height: 2px; width: 0; background: var(--mark); }
+  #say { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); margin: 0; padding: 9px 14px; border-radius: 6px; background: #1b1a17; color: #f4efe4; font-size: 14px; line-height: 1.35; text-align: center; pointer-events: none; z-index: 3; }
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   @media (pointer: coarse) { :root { --h: 38px; } input, select { font-size: 16px; } }
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="view" width="1200" height="1200" role="img" aria-label="Generated cover"></canvas><div id="sheet" hidden></div></div>
+<div id="stage"><canvas id="view" width="1200" height="1200" role="img" aria-label="Generated cover"></canvas><div id="sheet" hidden></div><p id="say" hidden></p></div>
 <div id="panel">
   <i id="bar" aria-hidden="true"></i>
   <form id="controls" class="row">
@@ -68,6 +69,7 @@
     <label class="box pick" id="style-box" title="Style"><select id="style" aria-label="Style"><option value="seed">Any style</option><option value="plate">Plate</option><option value="chart">Chart</option><option value="specimen">Specimen</option><option value="vista">Vista</option><option value="spiro">Spiro</option><option value="freakout">Freakout</option></select></label>
     <label class="box pick" id="count-box" title="Thumbnails per grid" hidden><select id="count" aria-label="Thumbnails per grid"><option>12</option><option selected>48</option><option>120</option></select></label>
     <button type="button" id="copy" title="Copy the list. Paste a list here to bring it back." hidden>Copy</button>
+    <button type="button" id="image" title="Add a picture of your own, to breed with a winner. It stays on this device." hidden>Image</button><input type="file" id="files" accept="image/*" multiple hidden>
     <button type="button" id="mutate" title="A grid of relatives, near and far (M)">Mutate</button>
     <label class="box pick" title="Raster finish. Not used in an SVG."><select id="finish" aria-label="Raster finish"><option value="print">Print</option><option value="flat">Flat</option><option value="copier">Copier</option><option value="swap">Copier: swap</option><option value="slab">Copier: slab</option><option value="coarse">Coarse</option><option value="edges">Edges</option></select></label>
     <label class="box pick" title="PNG size in pixels, or SVG with layers"><select id="size" aria-label="Export size"><option>1200</option><option selected>3000</option><option value="6000">6000 !</option><option value="svg">SVG</option></select></label>
@@ -81,7 +83,7 @@
 <script id="engine">
 const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.14', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.15', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
@@ -98,7 +100,7 @@ const Quadrat = (() => {
   const known = new Map(), pair = root => {
     if (root[0] !== '[') return null; if (known.has(root)) return known.get(root);
     const take = i => { let deep = 0; for (let j = i; j < root.length; j++) { if (root[j] === '[') deep++; if (root[j] === ']' && !--deep) return j; } return -1; }, a = take(0), sep = '] x [', b = a > 0 && root.startsWith(sep, a) ? take(a + 4) : -1, n = b > 0 && root.slice(b + 1).match(/^ (\d{1,6})$/);
-    const one = s => { const m = s.match(/^(.+) \/ ([a-z]+) \/ ([a-z]+)$/), style = m && STYLES.find(v => v === m[2]), palette = m && Object.keys(PALETTES).find(v => v.toLowerCase() === m[3]); return style && palette ? { seed: m[1], style, palette } : null; };
+    const one = s => { const m = s.match(/^(.+) \/ ([a-z]+) \/ ([a-z]+)$/), style = m && KINDS.find(v => v === m[2]), palette = m && Object.keys(PALETTES).find(v => v.toLowerCase() === m[3]); return style && palette ? { seed: m[1], style, palette } : null; };
     const A = n && one(root.slice(1, a)), B = n && one(root.slice(a + 5, b)), found = A && B ? { A, B, n: +n[1] } : null; if (known.size > 4000) known.clear(); known.set(root, found); return found;
   };
   const cross2 = (a, b, n) => `[${a.seed} / ${a.style} / ${a.palette}] x [${b.seed} / ${b.style} / ${b.palette}] ${n}`.toLowerCase();
@@ -106,8 +108,9 @@ const Quadrat = (() => {
   // 0 its drawing, crop and colors. 1 the crossing, layering and colors. 2 and 3 its own drawing, laid
   // through P's. 4 the shapes. 5 every other choice in the drawing if both have the same style.
   function breed(root) {
-    const two = pair(root); if (!two) return null; const { A, B, n } = two, d = dice(root + '/genes'), [P, Q] = floor(n / 6) % 2 ? [B, A] : [A, B], how = n % 6, from = {}; for (const k of GENES) from[k] = P;
-    const give = (...ks) => ks.forEach(k => { from[k] = Q; }), maybe = (...ks) => ks.forEach(k => { if (d() < .5) from[k] = Q; }), kid = { P, Q, from, guest: null, weave: false, show: false, turn: false };
+    const two = pair(root); if (!two) return null; const { A, B, n } = two, d = dice(root + '/genes'), photo = B.style === 'image' ? B : A.style === 'image' ? A : null, [P, Q] = photo ? [photo === B ? A : B, photo] : floor(n / 6) % 2 ? [B, A] : [A, B], how = n % 6, from = {}; for (const k of GENES) from[k] = P;
+    const give = (...ks) => ks.forEach(k => { from[k] = Q; }), maybe = (...ks) => ks.forEach(k => { if (d() < .5) from[k] = Q; }), kid = { P, Q, from, guest: null, weave: false, show: false, turn: false, photo, draw: P };
+    if (photo) { if (floor(n / 6) % 2) from.palette = Q; return kid; } // see photo.js
     if (how === 0) { give('view', 'frame', 'over', 'palette'); kid.guest = Q; }
     if (how === 1) { give('cross', 'over', 'palette'); maybe('view', 'line'); kid.turn = true; }
     if (how === 2 || how === 3) { kid.guest = Q; maybe('palette', 'view', 'line', 'over'); }
@@ -946,11 +949,12 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   // file can supply them instead without the styles knowing the difference.
   function settle({ seed, style, palette }) { // the seed decides whatever was left open. Relatives keep the style; one in five changes its colors
     const { root, alts } = family(seed), kid = breed(root), r = stream(root, 'plan'); let a = r.pick(['plate', 'plate', 'plate', 'plate', 'plate', 'chart', 'chart', 'chart', 'chart', 'specimen', 'specimen', 'specimen', 'specimen', 'vista', 'spiro', 'spiro', 'freakout']); const inks = q => q.pick(q.chance(.78) ? DRY : Object.keys(PALETTES).slice(DRY.length)); let b = inks(r), trail = root; if (kid) { a = kid.P.style; b = kid.from.palette.palette; }
-    for (const n of alts) { trail += ' alt ' + n; const q = stream(trail.replace(/ alt /g, ' kin '), 'inks'); if (q.chance(.25)) b = inks(q); if (n % 10 === 6 || n % 10 === 9) a = q.pick(STYLES.filter(s => s !== a)); } return { seed, style: styles[style] ? style : a, palette: PALETTES[palette] ? palette : b };
+    for (const n of alts) { trail += ' alt ' + n; const q = stream(trail.replace(/ alt /g, ' kin '), 'inks'); if (q.chance(.25)) b = inks(q); if (n % 10 === 6 || n % 10 === 9) a = q.pick(STYLES.filter(s => s !== a)); } return { seed, style: keyOf(root) ? 'image' : styles[style] ? style : a, palette: PALETTES[palette] ? palette : b };
   }
   // The drawing itself, before anything is laid over it. A child of two pictures may be made of both.
   function drawing(seed, style, traits, T = {}) {
     const t = stream(seed, 'traits'); for (const k of ['energy', 'density', 'weight']) { const v = t.f(); T[k] = clamp(traits[k] ?? v); }
+    const photo = photoPlan(seed); if (photo) return { steps: photo, T, made: true };
     kit = later(stream(seed, 'forms')); want = been(seed, [2, 7, 8], 'forms'); // a child bred for its shapes, or its crossing, has to show them
     const steps = styles[style](stream(seed, style), T), guest = breed(family(seed).root)?.guest; if (!guest) return { steps, T, made: false };
     const other = { style: guest.style, steps: null }; const hold = [kit, want]; other.steps = drawing(guest.seed, guest.style, traits).steps; [kit, want] = hold;
@@ -959,6 +963,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   }
   function plan({ seed, style, palette, traits = {}, finish = 'print' }) {
     ({ style, palette } = settle({ seed, style, palette })); 
+    const photo = photoPlan(seed); if (photo) return { seed, style, palette, finish: FINISHES.includes(finish) ? finish : 'print', traits, steps: photo, slip: [...Array(6)].map((_, i) => i ? [.0004 * cos(i), .0004 * sin(i)] : [0, 0]), salt: floor(dice(seed.toLowerCase() + '/press')() * 1e9) };
     const line = stream(seed, 'line').range(.32, .8); const { steps: first, T, made } = drawing(seed, style, traits), fresh = d => family(seed).alts.some(n => d.includes(n % 10)); let steps = first; const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); const mixed = made ? fresh([4, 8]) : stream(seed, 'mixed').chance(.4) || been(seed, [4, 8], 'cross') || want && !['plate', 'specimen', 'freakout'].includes(style); const own = settle({ seed }).palette, unless = (was, now) => now === was || !blank(now, own) ? now : was; if (mixed) steps = unless(steps, cross(steps, style, seed, T)); if (ac.chance(mixed || made ? .16 : style === 'vista' ? .2 : .4) || (made ? fresh([5]) : been(seed, [5], 'over'))) steps = unless(steps, overlay(steps, ac)); steps = steps.map(f => finer(line, f)); steps = unless(steps, look(steps, style, own, stream(seed, 'view'), been(seed, [3, 7], 'view'))); // always judged in the seed's own colors, so a new palette never moves the crop
     if (frame < .1) { const m = fr.range(.035, .06), q = join(rect(-1, -1, 3, 3)); q.roundRect(m, m, 1 - 2 * m, 1 - 2 * m, 0); const f = p => p.fill(q, -1, false, 'evenodd'); f.part = 'Frame'; steps.push(f); }
     const pr = stream(seed, 'press'), slip = [...Array(6)].map((_, i) => { const a = pr.range(0, TAU), d = i ? pr.range(.0002, .0011) : 0; return [cos(a) * d, sin(a) * d]; });
@@ -1034,6 +1039,70 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
         o[q] = R + .5; o[q + 1] = G + .5; o[q + 2] = B + .5; o[q + 3] = 255;
       } }
     return out;
+  }
+
+  // Photo: somebody's picture as a parent. A seed that begins with @ names an image the page has lent us,
+  // `@parking lot 3f9a2c1b`. Only its lights and darks are used, redrawn as flat regions and engraved
+  // lines in the palette's inks. Whatever it is bred with, some of it has to stay readable.
+  const lent = new Map(), KINDS = [...STYLES, 'image'], keyOf = root => root.match(/^@.* ([0-9a-f]{8})$/)?.[1] ?? null;
+  const lend = (key, w, h, data) => { if (!lent.has(key)) { lent.set(key, { w, h, data, soft: null, sharp: null }); others.clear(); } };
+  const borrows = seed => [...new Set([...seed.toLowerCase().matchAll(/@[^[\]/]*? ([0-9a-f]{8})(?![0-9a-z])/g)].map(m => m[1]))];
+
+  function blur(a, w, h, r) { let b = new Float32Array(a.length); a = Float32Array.from(a); for (let go = 0; go < 6; go++) { const across = go % 2 === 0, n = across ? w : h, m = across ? h : w, step = across ? 1 : w; for (let j = 0; j < m; j++) { const at = across ? j * w : j; let s = 0; const g = i => a[at + (i < 0 ? 0 : i >= n ? n - 1 : i) * step]; for (let i = -r; i <= r; i++) s += g(i); for (let i = 0; i < n; i++) { b[at + i * step] = s / (2 * r + 1); s += g(i + r + 1) - g(i - r); } } [a, b] = [b, a]; } return a; }
+  // Reads an image through a square window. `soft` is for shapes, `sharp` for detail; both 0 dark to 1 light.
+  const lately = (keep, id, make, most) => { let v = keep.get(id); if (v === undefined) v = make(); keep.delete(id); keep.set(id, v); if (keep.size > most) keep.delete(keep.keys().next().value); return v; }, views = new Map(), others = new Map(); // a litter shares its parents, so both are worked out once
+  const seeing = (key, zoom = 1, ox = .5, oy = .5) => lent.has(key) ? lately(views, [key, zoom, ox, oy].join(), () => opening(key, zoom, ox, oy), 3) : null;
+  function opening(key, zoom, ox, oy) {
+    const im = lent.get(key), { w, h } = im, least = min(w, h);
+    if (!im.soft) { const count = new Float64Array(257); for (const v of im.data) count[v + 1]++; for (let i = 1; i < 257; i++) count[i] += count[i - 1]; const all = im.data.length; let lo = 0, hi = 255; while (count[lo + 1] < all * .02) lo++; while (count[hi] > all * .98) hi--; if (hi <= lo) hi = lo + 1;
+      const level = Array.from({ length: 256 }, (_, v) => clamp((v - lo) / (hi - lo)) * .55 + (count[v] + count[v + 1]) / 2 / all * .45), t = Float32Array.from(im.data, v => level[v]), wide = blur(t, w, h, max(2, round(least / 28))); im.soft = blur(t, w, h, max(1, round(least / 180))); im.sharp = t.map((v, i) => clamp(v + (v - wide[i]) * .7)); } // flat and foggy pictures are pulled apart
+    const side = least / zoom, left = (w - side) * ox, top = (h - side) * oy, read = a => (x, y) => { const X = clamp(left + clamp(x) * side - .5, 0, w - 1.001), Y = clamp(top + clamp(y) * side - .5, 0, h - 1.001), i = X | 0, j = Y | 0, u = X - i, v = Y - j, k = j * w + i; return (a[k] * (1 - u) + a[k + 1] * u) * (1 - v) + (a[k + w] * (1 - u) + a[k + w + 1] * u) * v; };
+    const soft = read(im.soft), sharp = read(im.sharp), N = 400, lo = -.02, d = 1.04 / (N - 1), v = new Float32Array(N * N); for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) v[k++] = soft(lo + i * d, lo + j * d);
+    const order = Float32Array.from(v).sort(), line = heights(v, N, lo, d), made = new Map(), region = (part, light) => { const id = part + '|' + !!light; if (!made.has(id)) made.set(id, line(order[clamp(floor(part * N * N), 0, N * N - 1)], !light)); return made.get(id); }; // the darkest `part` of the picture, or all but that
+    return { soft, sharp, region };
+  }
+  const engrave = (tone, pitch, angle, kind) => screen([0, 0, 1, 1], tone, { pitch, angle, kind });
+
+  // The image alone: a few flat tones with the detail engraved over them.
+  function portrait(see, r) {
+    const n = r.int(2, 3), set = r.pick(n === 2 ? [[0, 2, -1], [0, 3, -1], [1, 4, -1], [0, 1, 4]] : [[0, 1, 3, -1], [0, 2, 4, -1], [0, 1, 4, -1]]), cuts = n === 2 ? [r.range(.2, .34), r.range(.52, .7)] : [r.range(.14, .24), r.range(.38, .5), r.range(.64, .78)], pitch = r.range(.0042, .0075), angle = r.pick([0, PI / 4, -PI / 4, PI / 2]), kind = r.pick(['line', 'line', 'dot']), steps = []; let lines = null; const add = (name, f) => { f.part = name; steps.push(f); };
+    add('Image ground', p => p.flood(set[n])); for (let i = n - 1; i >= 0; i--) add('Image tone ' + (n - i), p => p.fill(see.region(cuts[i]), set[i])); add('Image lines', p => p.fill(lines ??= engrave((x, y) => (.86 - see.sharp(x, y)) * .95, pitch, angle, kind), 0)); return steps;
+  }
+  const lost = p => { const q = new Path(); q.rect(.2, .2, .6, .6); q.moveTo(.2, .2); q.lineTo(.8, .8); q.moveTo(.8, .2); q.lineTo(.2, .8); p.fill(rect(.2, .2, .6, .6), -1); p.stroke(q, 0, .004); }; lost.part = 'Missing image'; // what a drawing office puts where a picture should be
+
+  const floorOf = steps => { let g = -1, found = false; const seen = i => { if (!found) { g = i; found = true; } }, nil = () => {}, probe = { flood: seen, field: (f, inks) => seen(inks[0]), fill: nil, stroke: nil, clip: (a, go) => go(), move: (a, go) => go(), tile: (c, places, go) => go(probe), layer: nil }; for (const s of steps) { s(probe); if (found) break; } return g; };
+
+  // An image and a drawing. The drawing is the other parent just as it was picked, crop and all.
+  function sitting(kid, seed) {
+    const { root, alts } = family(seed), tail = alts.map(n => ' alt ' + n).join(''), anew = alts.filter(n => [2, 4, 5, 7, 8, 9].includes(n % 10)), wild = alts.some(n => n % 10 === 6 || n % 10 === 9), { photo, draw } = kid, other = lately(others, [draw.seed + tail, wild ? '' : draw.style, Path === Tracer].join('|'), () => ({ steps: plan({ seed: draw.seed + tail, style: wild ? undefined : draw.style, finish: 'flat' }).steps, crowd: -1 }), 3), D = other.steps, r = stream('photo ' + root + (anew.length ? tail : ''), 'recipe'), crop = alts.filter(n => n % 10 === 3 || n % 10 === 7).length, look = stream('photo ' + root + tail, 'crop');
+    const own = family(photo.seed), see = seeing(keyOf(own.root), crop ? look.range(1.15, 1.9) : 1, crop ? look.range(.25, .75) : .5, crop ? look.range(.2, .7) : .5), first = anew.length ? r.int(0, 5) : pair(root).n % 6; if (!see) return [...D, lost];
+    const g = floorOf(D), dark = g >= 0 && g < 3, all = p => D.forEach(f => f(p)), I = [1, 0, 0, 1, 0, 0], steps = [], add = (name, f) => { f.part = name; steps.push(f); }, base = () => steps.push(...D), pitch = r.range(.0042, .0072), angle = r.pick([0, PI / 4, -PI / 4, PI / 2, r.range(0, PI)]), kind = r.pick(['line', 'line', 'line', 'dot']);
+    const face = portrait(see, r), whole = p => face.forEach(f => f(p)), trace = join(see.region(.22), see.region(.45), see.region(.7)), cut = {}, shaded = lit => cut[lit] ??= engrave(lit ? (x, y) => (see.sharp(x, y) - .2) * 1.05 : (x, y) => (.84 - see.sharp(x, y)) * .98, pitch, angle, kind);
+    const small = (what, n) => print({ steps: what, palette: 'Manual', finish: 'flat', slip: Array(6).fill([0, 0]), salt: 1 }, n).data, share = (what, i, n = 64) => { const d = small(what, n), q = small([p => p.flood(i)], 2); let c = 0; for (let k = 0; k < d.length; k += 4) if (abs(d[k] - q[0]) + abs(d[k + 1] - q[1]) + abs(d[k + 2] - q[2]) < 12) c++; return c * 4 / d.length; }, crowd = other.crowd < 0 ? other.crowd = 1 - share(D, g) : other.crowd; // how much of the drawing is not ground
+    // Can the image be made out? Patch by patch, does the picture rise and fall where the image does, or exactly the other way?
+    const plain = () => { const n = 72, m = 12, d = small(steps, n); let good = 0, able = 0; for (let Y = 0; Y < n; Y += m) for (let X = 0; X < n; X += m) { let a = 0, b = 0, aa = 0, bb = 0, ab = 0; for (let y = Y; y < Y + m; y++) for (let x = X; x < X + m; x++) { const k = (y * n + x) * 4, u = see.soft((x + .5) / n, (y + .5) / n), v = (d[k] * .3 + d[k + 1] * .59 + d[k + 2] * .11) / 255; a += u; b += v; aa += u * u; bb += v * v; ab += u * v; } const N = m * m, A = aa / N - (a / N) ** 2, B = bb / N - (b / N) ** 2; if (A > .004) able++; if (A > .004 && B > .002 && abs(ab / N - a * b / N / N) / sqrt(A * B) > .62) good++; } return good / max(1, min(9, able * .45)); }; // 1 or more: yes
+    const shape = () => { // never strips or boxes: those look like a mistake with scissors
+      const x = r.range(.42, .58), y = r.range(.42, .58); if (typeof kit !== 'undefined' && r.chance(.72)) { kit = later(stream(seed, 'forms')); const q = put(kit.hero(r).path(), x, y, r.range(.85, 1.25), r.pick([0, 0, PI / 2, r.range(0, TAU)])), room = 1 - share([p => { p.flood(-1); p.fill(q, 0); }], -1, 40); if (room > .22 && room < .66) return q; }
+      const q = disc(x, y, r.range(.32, .44)); if (r.chance(.4)) { const a = r.range(0, TAU), d = r.range(.36, .5); q.addPath(disc(x + cos(a) * d, y + sin(a) * d, r.range(.1, .2))); } return q; };
+    const turned = () => { const n = r.int(1, 3), a = r.sign() * r.range(.12, .8), z = r.range(.9, 1.3), ink = r.pick([undefined, dark ? -1 : 0, dark ? 4 : 1]), x = r.range(.35, .65), y = r.range(.35, .65); steps.push(...face); for (let i = 0; i < n; i++) { const c = z * cos(a * (i + 1)), s = z * sin(a * (i + 1)), M = [c, s, -s, c, x - (c * x - s * y), y - (s * x + c * y)]; add('Drawing, turn ' + (i + 1), p => p.layer(M, g, i ? ink ?? (dark ? 4 : 0) : ink, null, all)); } }; // laid over and turned
+    const patch = () => { const q = shape(), rim = r.chance(.5), more = r.chance(.6), t = dark ? -1 : 0; if (r.chance(.55)) { base(); if (more) add('Image outline', p => p.stroke(trace, t, .0012)); add('Image through a shape', p => p.clip(q, () => whole(p))); } else { steps.push(...face); add('Drawing through a shape', p => p.clip(q, () => { all(p); if (more) p.stroke(trace, t, .0014); })); } if (rim) add('Shape', p => p.stroke(q, 0, .003)); };
+    const mixed = how => { steps.length = 0;
+    if (how === 0) { // the drawing on the image. The image goes quiet to let it speak
+      const set = dark ? r.pick([[0, 1, 2], [1, 2, 0], [0, 2, 1]]) : r.pick([[3, 4, -1], [2, 4, -1], [3, -1, 4]]), a = r.range(.25, .38), b = r.range(.56, .7); add('Image ground', p => p.flood(set[2])); add('Image tone 1', p => p.fill(see.region(b), set[1])); add('Image tone 2', p => p.fill(see.region(a), set[0])); add('Image lines', p => p.fill(shaded(dark), dark ? 4 : 1)); add('Drawing over', p => p.layer(I, g, undefined, null, all)); }
+    else if (how === 1) { if (crowd > .3 && crowd < .8) { const outside = r.chance(.4); if (outside) { steps.push(...face); add('Drawing over', p => p.layer(I, g, undefined, null, all)); } else { base(); add('Image inside the drawing', p => p.layer(I, 9, 'solid', null, whole, { ground: g, go: all })); if (r.chance(.6)) add('Image outline', p => p.stroke(trace, dark ? -1 : 0, .0012)); } } else patch(); }
+    else if (how === 2) { base(); const loud = crowd > .5, veil = loud || r.chance(.5), v1 = r.range(.24, .36), v2 = r.range(.64, .76); if (veil && (loud || dark)) add('Image lights', p => p.fill(see.region(v2, true), g === -1 ? 4 : -1)); if (veil && (loud || !dark)) add('Image shadows', p => p.fill(see.region(v1), g === 0 ? 1 : 0)); add('Image engraved', p => p.fill(shaded(dark), dark ? -1 : 0)); }
+    else if (how === 3) { base(); const light = dark !== r.chance(.25), a = light ? r.range(.44, .58) : r.range(.42, .56), b = light ? a - r.range(.12, .2) : a + r.range(.12, .2), ink = (light ? r.pick([[-1, 4], [-1, 4], [4, -1]]) : r.pick([[0, 1], [0, 1], [1, 0]])).find(i => i !== g), h = hatch([0, 0, 1, 1], r.range(.005, .009), angle); add('Image half tone', p => p.clip(see.region(b, light), () => p.stroke(h, ink, .0016))); add('Image cut out', p => p.fill(see.region(a, light), ink)); }
+    else if (how === 4) { if (r.chance(.4) && crowd < .5) turned(); else patch(); }
+    else { // the drawing fills the shadows, or the lights
+      const light = r.chance(.4), a = r.range(.42, .58), rest = light ? r.pick([[0, 1], [0, 2], [1, 2]]) : r.pick([[-1, 4], [-1, 3], [4, 3]]), b = light ? a * r.range(.35, .55) : a + (1 - a) * r.range(.3, .5); add('Image ground', p => p.flood(rest[0])); add('Image tone', p => { if (light) { p.fill(rect(-.1, -.1, 1.2, 1.2), rest[1]); p.fill(see.region(b), rest[0]); } else p.fill(see.region(b), rest[1]); }); add('Image lines', p => p.fill(shaded(light), light ? 3 : 0)); add('Drawing in the image', p => p.clip(see.region(a, light), () => all(p))); if (r.chance(.6)) add('Image outline', p => p.stroke(see.region(a, light), 0, .0022)); }
+    };
+    let best = null, top = -1; for (const how of [first, 5, 3, 2, 5]) { mixed(how); const v = plain(); if (v > top) { top = v; best = [...steps]; } if (v >= 1) break; } // whatever was dealt, the image has to be there
+    return best;
+  }
+  // The whole plan, when an image is somewhere at the root of it. Nothing is allowed to crop it past knowing.
+  function photoPlan(seed) {
+    const { root, alts } = family(seed), key = keyOf(root); if (key) { const r = stream('photo ' + root + alts.map(n => ' alt ' + n).join(''), 'recipe'), see = seeing(key, alts.length ? r.range(1, 1.7) : 1, alts.length ? r.f() : .5, alts.length ? r.f() : .5), f = p => p.flood(4); f.part = 'Ground'; return see ? portrait(see, r) : [f, lost]; }
+    const kid = breed(root); return kid?.photo ? sitting(kid, seed) : null;
   }
 
   // ---- vectors. While an SVG is being made, every path is a Tracer: a normal path that also remembers what it was told.
@@ -1195,7 +1264,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
     }
   }
 
-  return { VERSION, STYLES, PALETTES, FINISHES, settle, breed: cross2, plan, print, svg, randomSeed };
+  return { VERSION, STYLES, PALETTES, FINISHES, settle, breed: cross2, plan, print, svg, randomSeed, lend, borrows, KINDS };
 })();
 </script>
 
@@ -1208,16 +1277,17 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   // ---- each core prints tiles. Planning a picture is the slow part, so a core keeps its last few plans,
   // and work goes first to a core that already knows the picture. A finish needs no new plan.
   const code = $('engine').textContent + `
-    const plans = new Map(); onmessage = e => { const { n, key, spec, finish, size, x, y, w, h } = e.data;
+    const plans = new Map(); onmessage = e => { const { n, key, spec, finish, size, x, y, w, h, loans } = e.data; for (const l of loans) Quadrat.lend(...l);
       try { let P = plans.get(key); if (P) plans.delete(key); else P = Quadrat.plan(spec); plans.set(key, P); if (plans.size > ${HOLD}) plans.delete(plans.keys().next().value); const img = Quadrat.print({ ...P, finish }, size, x, y, w, h); postMessage({ n, img }, [img.data.buffer]); } catch (err) { postMessage({ n, error: String(err) }); } };`;
+  const stash = new Map(), lacks = seed => Quadrat.borrows(seed).filter(k => !stash.has(k)); // stash: people's own pictures, see below
   let crew = [], queue = [], count = 0; const waiting = new Map();
-  try { const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); for (let i = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)); i > 0; i--) { const w = new Worker(url); w.knows = []; w.onmessage = e => { w.busy = false; settle(e.data); hand(); }; w.onerror = () => { crew = []; const left = [...waiting.values()]; queue = left.map(v => v.job); hand(); }; crew.push(w); } } catch { crew = []; }
+  try { const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); for (let i = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)); i > 0; i--) { const w = new Worker(url); w.knows = []; w.holds = new Set(); w.onmessage = e => { w.busy = false; settle(e.data); hand(); }; w.onerror = () => { crew = []; const left = [...waiting.values()]; queue = left.map(v => v.job); hand(); }; crew.push(w); } } catch { crew = []; }
   function settle({ n, img, error }) { const v = waiting.get(n); if (!v) return; waiting.delete(n); error ? v.no(new Error(error)) : v.ok(img); }
   function hand() {
-    if (crew.length) { for (const w of crew) if (!w.busy && queue.length) { const seen = j => (j ? crew.some(c => c.knows.includes(j.key)) : true); let at = queue.findIndex(j => w.knows.includes(j.key)); if (at < 0) at = queue.findIndex(j => !seen(j)); if (at < 0) at = 0; const j = queue.splice(at, 1)[0]; w.knows = [...w.knows.filter(k => k !== j.key), j.key].slice(-HOLD); w.busy = true; w.postMessage(j); } return; }
+    if (crew.length) { for (const w of crew) if (!w.busy && queue.length) { const seen = j => (j ? crew.some(c => c.knows.includes(j.key)) : true); let at = queue.findIndex(j => w.knows.includes(j.key)); if (at < 0) at = queue.findIndex(j => !seen(j)); if (at < 0) at = 0; const j = queue.splice(at, 1)[0]; w.knows = [...w.knows.filter(k => k !== j.key), j.key].slice(-HOLD); w.busy = true; const loans = Quadrat.borrows(j.spec.seed).filter(k => stash.has(k) && !w.holds.has(k)).map(k => { const v = stash.get(k); w.holds.add(k); return [k, v.w, v.h, v.data]; }); w.postMessage({ ...j, loans }); } return; }
     const j = queue.shift(); if (j) setTimeout(() => { try { settle({ n: j.n, img: Quadrat.print({ ...Quadrat.plan(j.spec), finish: j.finish }, j.size, j.x, j.y, j.w, j.h) }); } catch (e) { settle({ n: j.n, error: String(e) }); } hand(); }); // no workers: one core does it all
   }
-  const tile = (spec, finish, size, x, y, w, h) => new Promise((ok, no) => { const job = { n: ++count, key: name(spec), spec, finish, size, x, y, w, h }; waiting.set(job.n, { ok, no, job }); queue.push(job); hand(); });
+  const tile = (spec, finish, size, x, y, w, h) => new Promise((ok, no) => { const job = { n: ++count, key: name(spec) + lacks(spec.seed).length, spec, finish, size, x, y, w, h }; waiting.set(job.n, { ok, no, job }); queue.push(job); hand(); });
   function drop() { for (const j of queue) waiting.delete(j.n); queue = []; } // forget work nobody is waiting for
   const name = w => [w.seed, w.style, w.palette].join('|');
   async function render(spec, size, c, wide, tall, on = () => {}, live = () => true) {
@@ -1242,25 +1312,25 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   let busy = false, stop = false;
 
   // ---- winners. A star keeps the look it was given for, whatever the menus say later.
-  const KEY = 'quadrat-winners', OLD = 'covers-winners', same = (a, b) => a.seed.toLowerCase() === b.seed.toLowerCase() && a.style === b.style && a.palette === b.palette, clean = a => (Array.isArray(a) ? a : []).filter(w => w && typeof w.seed === 'string' && w.seed && Quadrat.STYLES.includes(w.style) && Quadrat.PALETTES[w.palette]);
+  const KEY = 'quadrat-winners', OLD = 'covers-winners', same = (a, b) => a.seed.toLowerCase() === b.seed.toLowerCase() && a.style === b.style && a.palette === b.palette, clean = a => (Array.isArray(a) ? a : []).filter(w => w && typeof w.seed === 'string' && w.seed && Quadrat.KINDS.includes(w.style) && Quadrat.PALETTES[w.palette]);
   const load = () => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD))); } catch { return []; } };
   let winners = load();
   const starred = spec => { const w = Quadrat.settle(spec); return winners.some(v => same(v, w)); };
   function star(spec) { const w = Quadrat.settle(spec), on = !starred(w); winners = on ? [...winners, w] : winners.filter(v => !same(v, w)); keep(); return on; }
   function keep() { try { localStorage.setItem(KEY, JSON.stringify(winners)); } catch {} dress(); }
-  addEventListener('storage', e => { if (e.key === KEY) { winners = load(); dress(); } });
+  addEventListener('storage', e => { if (e.key === KEY) { winners = load(); dress(); recall(); } });
 
   // Puts the controls in step with what is on show.
   function dress() {
-    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; if (mode !== 'tray') picks = null; $('sheet').className = mode + (picks ? ' picking' : ''); $('mutate').textContent = mode === 'grid' && parent?.pair ? 'Breed' : mode !== 'tray' ? 'Mutate' : !picks ? 'Breed' : picks.length ? 'One more' : 'Pick two'; $('mutate').title = mode === 'tray' ? 'Pick two winners and mix them (B)' : mode === 'grid' && parent?.pair ? 'Another litter from the same two (M)' : 'A grid of relatives, near and far (M)'; $('mutate').setAttribute('aria-pressed', !!picks); $('count-box').hidden = mode !== 'grid'; $('copy').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
+    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; if (mode !== 'tray') picks = null; $('sheet').className = mode + (picks ? ' picking' : ''); $('mutate').textContent = mode === 'grid' && parent?.pair ? 'Breed' : mode !== 'tray' ? 'Mutate' : !picks ? 'Breed' : picks.length ? 'One more' : 'Pick two'; $('mutate').title = mode === 'tray' ? 'Pick two winners and mix them (B)' : mode === 'grid' && parent?.pair ? 'Another litter from the same two (M)' : 'A grid of relatives, near and far (M)'; $('mutate').setAttribute('aria-pressed', !!picks); $('count-box').hidden = mode !== 'grid'; $('copy').hidden = $('image').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
     $('grid').setAttribute('aria-pressed', mode === 'grid'); $('winners').setAttribute('aria-pressed', mode === 'tray'); $('tally').textContent = winners.length; $('star').setAttribute('aria-pressed', !!now && starred(now));
     $('save').disabled = !busy && (mode === 'grid' || mode === 'tray' && !winners.length); $('copy').disabled = !winners.length; $('save-text').textContent = busy ? 'Stop' : mode === 'tray' ? 'All ' + winners.length : 'Save'; $('mutate').disabled = busy || mode === 'tray' && winners.length < 2 || mode === 'grid' && !parent; $('back').disabled = mode === 'grid' ? !past.length : mode === 'one' ? !trail.length && !origin : false;
-    for (const id of ['size', 'finish', 'style', 'count', 'random', 'grid', 'winners', 'seed']) $(id).disabled = busy;
+    for (const id of ['size', 'finish', 'style', 'count', 'random', 'grid', 'winners', 'seed', 'image']) $(id).disabled = busy;
   }
 
   async function draw(what, back) { // a seed, or a whole recipe
     if (busy) return; const spec = typeof what === 'string' ? recipe(what.trim() || Quadrat.randomSeed()) : what; if (!back && now && now.seed !== spec.seed) trail.push(now);
-    now = spec; mode = 'one'; origin = ''; $('seed').value = now.seed; $('go').hidden = true; note(); const w = Quadrat.settle(now); view.title = `${w.style}, ${w.palette}`; dress();
+    now = spec; mode = 'one'; origin = ''; $('seed').value = now.seed; $('go').hidden = true; note(); const w = Quadrat.settle(now); view.title = `${w.style}, ${w.palette}`; dress(); absent([w]);
     const id = ++turn; drop(); progress(.02); const quick = [...shelf].reverse().find(([k]) => k.startsWith(`${name(w)}|${$('finish').value}|`)); if (quick) ctx.drawImage(quick[1], 0, 0, PREVIEW, PREVIEW); // the thumbnail stands in until the real one is ready
     await render(w, PREVIEW, ctx, PREVIEW, Math.ceil(PREVIEW / Math.max(1, Math.min(6, crew.length))), v => { if (id === turn) progress(v); }, () => id === turn).catch(e => { if (id === turn) { progress(1); $('status').textContent = String(e); } });
   }
@@ -1274,7 +1344,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
     best = Math.min(best, 420); $('sheet').style.setProperty('--cols', cols); $('sheet').style.setProperty('--cell', best + 'px'); return best;
   }
   function lay(specs) {
-    const id = ++turn, box = $('sheet'); drop(); progress(1); shown = specs; box.textContent = ''; dress(); if (!specs.length) { box.innerHTML = '<p>Nothing starred yet. Open the grid and star the ones you like.</p>'; $('sheet').style.setProperty('--cols', 1); return; }
+    const id = ++turn, box = $('sheet'); drop(); progress(1); shown = specs; box.textContent = ''; dress(); if (!specs.length) { box.innerHTML = '<p>Nothing starred yet. Open the grid and star the ones you like, or add an image of your own.</p>'; $('sheet').style.setProperty('--cols', 1); return; } absent(specs);
     const px = Math.max(150, Math.min(480, Math.round(fit() * Math.min(2, devicePixelRatio || 1)))); let k = 0;
     for (const spec of specs) {
       const d = document.createElement('div'), b = document.createElement('button'), o = document.createElement('button'), w = Quadrat.settle(spec), c = thumb(w, px, () => { if (id === turn) progress(++k / specs.length); }); d.className = 'card'; b.type = o.type = 'button'; b.className = 'pic'; o.className = 'open';
@@ -1309,9 +1379,45 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
     $('copy').textContent = ok ? 'Copied' : 'Failed'; setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
   }
   addEventListener('paste', e => {
+    const pics = [...e.clipboardData.files].filter(f => f.type.startsWith('image/')); if (pics.length) { e.preventDefault(); return add(pics); }
     if (mode !== 'tray' || busy || e.target.matches('input')) return; const found = clean(e.clipboardData.getData('text').split(/\r?\n/).map(l => { const p = l.split(',').map(v => v.trim()); return p.length < 3 ? null : { palette: p.pop(), style: p.pop(), seed: p.join(', ') }; }));
     for (const w of found) if (!winners.some(v => same(v, w))) winners.push(w); keep(); tray();
   });
+
+  // ---- pictures of your own. A picture becomes a winner, to be bred like any other. It never leaves the
+  // device: the browser keeps a small grey copy, and the seed only holds its name and a code made from the
+  // file. So a seed opened elsewhere draws a crossed box until the same file is added there.
+  const DAY = 864e5; let hush = 0;
+  function say(text) { $('say').textContent = $('status').textContent = text; $('say').hidden = !text; clearTimeout(hush); hush = setTimeout(() => { $('say').hidden = true; }, 7000); }
+  function absent(specs) { if (known && specs.some(s => lacks(s.seed).length)) say('A crossed box is an image this device doesn\u2019t have. Add the same file in Winners to bring it back.'); }
+  const store = (how, go) => new Promise((ok, no) => { const q = indexedDB.open('quadrat', 1); q.onupgradeneeded = () => q.result.createObjectStore('images', { keyPath: 'key' }); q.onerror = () => no(q.error); q.onblocked = () => no(new Error('blocked')); q.onsuccess = () => { const db = q.result; try { const t = db.transaction('images', how), r = go(t.objectStore('images')); t.oncomplete = () => { db.close(); ok(r?.result); }; t.onabort = t.onerror = () => { db.close(); no(t.error); }; } catch (e) { db.close(); no(e); } }; });
+  function hold(v) { if (stash.has(v.key)) return; stash.set(v.key, v); Quadrat.lend(v.key, v.w, v.h, v.data); for (const [k, c] of shelf) if (k.toLowerCase().includes(v.key)) { shelf.delete(k); stock -= c.width * c.width; } }
+  let known = false; // true once the kept pictures have been looked up
+  async function recall() {
+    try { const used = new Set(winners.flatMap(w => Quadrat.borrows(w.seed))), all = await store('readonly', s => s.getAll()), old = all.filter(v => Date.now() - v.at > 30 * DAY && !used.has(v.key)), aging = all.filter(v => Date.now() - v.at > DAY && used.has(v.key)); for (const v of all) if (!old.includes(v)) hold(v);
+      if (old.length || aging.length) await store('readwrite', s => { for (const v of old) s.delete(v.key); for (const v of aging) s.put({ ...v, at: Date.now() }); }); } catch {} // a picture no winner has used for a month is let go
+    known = true;
+  }
+  async function grey(file) { // the right way up, on white, small
+    const url = URL.createObjectURL(file); try {
+      const im = new Image(); im.src = url; await im.decode(); const W = im.naturalWidth || 800, H = im.naturalHeight || 800, k = Math.min(Math.max(1, 200 / Math.min(W, H)), 1600 / Math.max(W, H), Math.max(800, Math.min(W, H, 200)) / Math.min(W, H)), w = Math.max(16, Math.round(W * k)), h = Math.max(16, Math.round(H * k));
+      const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); c.width = w; c.height = h; x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w, h); const p = x.getImageData(0, 0, w, h).data, data = new Uint8Array(w * h); for (let i = 0; i < data.length; i++) data[i] = p[i * 4] * .299 + p[i * 4 + 1] * .587 + p[i * 4 + 2] * .114 + .5; c.width = 0; return { w, h, data };
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function mark(file) { const b = new Uint8Array(await file.arrayBuffer()); let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 13; return (h >>> 0).toString(16).padStart(8, '0'); }
+  const title = file => (file.name || '').replace(/\.[^.]*$/, '').normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/\balt\b/g, '').trim().slice(0, 24).split(/ +/).filter(Boolean).map(v => /^[0-9a-f]{8}$/.test(v) ? v.slice(0, 7) : v).join(' ') || 'image'; // no word that could pass for the code
+  async function add(files) {
+    if (busy || !files.length) return; let good = 0, back = 0, bad = 0, kept = true; say('Reading\u2026');
+    for (const f of files) try {
+      const key = await mark(f), seed = `@${title(f)} ${key}`, need = winners.some(w => Quadrat.borrows(w.seed).includes(key)), v = stash.get(key) ?? { key, at: Date.now(), ...await grey(f) }; if (!stash.has(key) && need) back++; hold(v); await store('readwrite', s => s.put({ ...v, at: Date.now() })).catch(() => { kept = false; });
+      if (!winners.some(w => w.style === 'image' && Quadrat.borrows(w.seed)[0] === key)) winners = [Quadrat.settle({ seed }), ...winners]; good++; // new ones first, where they are easy to find
+    } catch { bad++; }
+    if (good) { try { navigator.storage?.persist?.().catch(() => {}); } catch {} keep(); tray(); $('sheet').scrollTop = 0; }
+    say([bad && (bad > 1 ? `${bad} files couldn\u2019t be read as images.` : 'That file couldn\u2019t be read as an image.'), good && (back ? 'Image restored.' : winners.some(w => w.style !== 'image') ? 'Added. Tap Breed, then pick it and a drawing.' : 'Added. Star a drawing or two, then breed them with it here.'), good && !kept && 'This browser won\u2019t keep it after the page closes.'].filter(Boolean).join(' '));
+  }
+  $('image').onclick = () => $('files').click(); $('files').onchange = () => { const f = [...$('files').files]; $('files').value = ''; add(f); };
+  addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  addEventListener('drop', e => { if (e.dataTransfer.files.length) { e.preventDefault(); add([...e.dataTransfer.files]); } });
 
   // ---- saving. The file carries its own recipe, and says 300 dpi.
   const crcs = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ n >>> 1 : n >>> 1; return n >>> 0; });
@@ -1357,7 +1463,7 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
   addEventListener('resize', fit);
   addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'arrowright') { e.preventDefault(); fresh(); } if (k === 'arrowleft') { e.preventDefault(); back(); } if (k === 'g') $('grid').click(); if (k === 'w') $('winners').click(); if (k === 'm' && mode !== 'tray' || k === 'b' && mode === 'tray') $('mutate').click(); if (k === 'escape' && picks) $('mutate').click(); if (k === 's' && mode === 'one') $('star').click(); });
   addEventListener('hashchange', () => draw(read()));
-  draw(read());
+  const first = recall(), wants = Quadrat.borrows(read()).length; if (!wants) draw(read()); else Promise.race([first, new Promise(ok => setTimeout(ok, 2500))]).then(() => { known = true; draw(read()); });
 })();
 </script>
 </body>

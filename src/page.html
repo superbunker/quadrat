@@ -9,7 +9,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body { background: #d9d5cb; color: var(--ink); font: 12px/1 ui-monospace, Menlo, Consolas, monospace; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
-  #stage { flex: 1; min-height: 180px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
+  #stage { flex: 1; min-height: 180px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; position: relative; }
   canvas { display: block; background: #fff; }
   #view { width: min(100cqw, 100cqh, 900px); height: auto; aspect-ratio: 1; }
   #sheet { width: 100%; height: 100%; overflow: auto; display: grid; gap: var(--gap); justify-content: center; align-content: safe center; grid-template-columns: repeat(var(--cols), var(--cell)); --gap: 6px; }
@@ -49,12 +49,13 @@
   #colours span { display: grid; place-items: center; height: 16px; border: 1.5px solid var(--ink); background: var(--paper); font-size: 10px; } #colours label:hover span { outline: 2px solid #dd8a5e; outline-offset: 1px; }
   #colours input:checked + span, :focus-visible, .box:focus-within, #colours input:focus-visible + span { outline: 2px solid var(--mark); outline-offset: 1px; }
   #bar { position: absolute; top: -6px; left: 0; height: 2px; width: 0; background: var(--mark); }
+  #say { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); margin: 0; padding: 9px 14px; border-radius: 6px; background: #1b1a17; color: #f4efe4; font-size: 14px; line-height: 1.35; text-align: center; pointer-events: none; z-index: 3; }
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   @media (pointer: coarse) { :root { --h: 38px; } input, select { font-size: 16px; } }
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="view" width="1200" height="1200" role="img" aria-label="Generated cover"></canvas><div id="sheet" hidden></div></div>
+<div id="stage"><canvas id="view" width="1200" height="1200" role="img" aria-label="Generated cover"></canvas><div id="sheet" hidden></div><p id="say" hidden></p></div>
 <div id="panel">
   <i id="bar" aria-hidden="true"></i>
   <form id="controls" class="row">
@@ -68,6 +69,7 @@
     <label class="box pick" id="style-box" title="Style"><select id="style" aria-label="Style"><option value="seed">Any style</option><option value="plate">Plate</option><option value="chart">Chart</option><option value="specimen">Specimen</option><option value="vista">Vista</option><option value="spiro">Spiro</option><option value="freakout">Freakout</option></select></label>
     <label class="box pick" id="count-box" title="Thumbnails per grid" hidden><select id="count" aria-label="Thumbnails per grid"><option>12</option><option selected>48</option><option>120</option></select></label>
     <button type="button" id="copy" title="Copy the list. Paste a list here to bring it back." hidden>Copy</button>
+    <button type="button" id="image" title="Add a picture of your own, to breed with a winner. It stays on this device." hidden>Image</button><input type="file" id="files" accept="image/*" multiple hidden>
     <button type="button" id="mutate" title="A grid of relatives, near and far (M)">Mutate</button>
     <label class="box pick" title="Raster finish. Not used in an SVG."><select id="finish" aria-label="Raster finish"><option value="print">Print</option><option value="flat">Flat</option><option value="copier">Copier</option><option value="swap">Copier: swap</option><option value="slab">Copier: slab</option><option value="coarse">Coarse</option><option value="edges">Edges</option></select></label>
     <label class="box pick" title="PNG size in pixels, or SVG with layers"><select id="size" aria-label="Export size"><option>1200</option><option selected>3000</option><option value="6000">6000 !</option><option value="svg">SVG</option></select></label>
@@ -91,16 +93,17 @@
   // ---- each core prints tiles. Planning a picture is the slow part, so a core keeps its last few plans,
   // and work goes first to a core that already knows the picture. A finish needs no new plan.
   const code = $('engine').textContent + `
-    const plans = new Map(); onmessage = e => { const { n, key, spec, finish, size, x, y, w, h } = e.data;
+    const plans = new Map(); onmessage = e => { const { n, key, spec, finish, size, x, y, w, h, loans } = e.data; for (const l of loans) Quadrat.lend(...l);
       try { let P = plans.get(key); if (P) plans.delete(key); else P = Quadrat.plan(spec); plans.set(key, P); if (plans.size > ${HOLD}) plans.delete(plans.keys().next().value); const img = Quadrat.print({ ...P, finish }, size, x, y, w, h); postMessage({ n, img }, [img.data.buffer]); } catch (err) { postMessage({ n, error: String(err) }); } };`;
+  const stash = new Map(), lacks = seed => Quadrat.borrows(seed).filter(k => !stash.has(k)); // stash: people's own pictures, see below
   let crew = [], queue = [], count = 0; const waiting = new Map();
-  try { const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); for (let i = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)); i > 0; i--) { const w = new Worker(url); w.knows = []; w.onmessage = e => { w.busy = false; settle(e.data); hand(); }; w.onerror = () => { crew = []; const left = [...waiting.values()]; queue = left.map(v => v.job); hand(); }; crew.push(w); } } catch { crew = []; }
+  try { const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); for (let i = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)); i > 0; i--) { const w = new Worker(url); w.knows = []; w.holds = new Set(); w.onmessage = e => { w.busy = false; settle(e.data); hand(); }; w.onerror = () => { crew = []; const left = [...waiting.values()]; queue = left.map(v => v.job); hand(); }; crew.push(w); } } catch { crew = []; }
   function settle({ n, img, error }) { const v = waiting.get(n); if (!v) return; waiting.delete(n); error ? v.no(new Error(error)) : v.ok(img); }
   function hand() {
-    if (crew.length) { for (const w of crew) if (!w.busy && queue.length) { const seen = j => (j ? crew.some(c => c.knows.includes(j.key)) : true); let at = queue.findIndex(j => w.knows.includes(j.key)); if (at < 0) at = queue.findIndex(j => !seen(j)); if (at < 0) at = 0; const j = queue.splice(at, 1)[0]; w.knows = [...w.knows.filter(k => k !== j.key), j.key].slice(-HOLD); w.busy = true; w.postMessage(j); } return; }
+    if (crew.length) { for (const w of crew) if (!w.busy && queue.length) { const seen = j => (j ? crew.some(c => c.knows.includes(j.key)) : true); let at = queue.findIndex(j => w.knows.includes(j.key)); if (at < 0) at = queue.findIndex(j => !seen(j)); if (at < 0) at = 0; const j = queue.splice(at, 1)[0]; w.knows = [...w.knows.filter(k => k !== j.key), j.key].slice(-HOLD); w.busy = true; const loans = Quadrat.borrows(j.spec.seed).filter(k => stash.has(k) && !w.holds.has(k)).map(k => { const v = stash.get(k); w.holds.add(k); return [k, v.w, v.h, v.data]; }); w.postMessage({ ...j, loans }); } return; }
     const j = queue.shift(); if (j) setTimeout(() => { try { settle({ n: j.n, img: Quadrat.print({ ...Quadrat.plan(j.spec), finish: j.finish }, j.size, j.x, j.y, j.w, j.h) }); } catch (e) { settle({ n: j.n, error: String(e) }); } hand(); }); // no workers: one core does it all
   }
-  const tile = (spec, finish, size, x, y, w, h) => new Promise((ok, no) => { const job = { n: ++count, key: name(spec), spec, finish, size, x, y, w, h }; waiting.set(job.n, { ok, no, job }); queue.push(job); hand(); });
+  const tile = (spec, finish, size, x, y, w, h) => new Promise((ok, no) => { const job = { n: ++count, key: name(spec) + lacks(spec.seed).length, spec, finish, size, x, y, w, h }; waiting.set(job.n, { ok, no, job }); queue.push(job); hand(); });
   function drop() { for (const j of queue) waiting.delete(j.n); queue = []; } // forget work nobody is waiting for
   const name = w => [w.seed, w.style, w.palette].join('|');
   async function render(spec, size, c, wide, tall, on = () => {}, live = () => true) {
@@ -125,25 +128,25 @@
   let busy = false, stop = false;
 
   // ---- winners. A star keeps the look it was given for, whatever the menus say later.
-  const KEY = 'quadrat-winners', OLD = 'covers-winners', same = (a, b) => a.seed.toLowerCase() === b.seed.toLowerCase() && a.style === b.style && a.palette === b.palette, clean = a => (Array.isArray(a) ? a : []).filter(w => w && typeof w.seed === 'string' && w.seed && Quadrat.STYLES.includes(w.style) && Quadrat.PALETTES[w.palette]);
+  const KEY = 'quadrat-winners', OLD = 'covers-winners', same = (a, b) => a.seed.toLowerCase() === b.seed.toLowerCase() && a.style === b.style && a.palette === b.palette, clean = a => (Array.isArray(a) ? a : []).filter(w => w && typeof w.seed === 'string' && w.seed && Quadrat.KINDS.includes(w.style) && Quadrat.PALETTES[w.palette]);
   const load = () => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD))); } catch { return []; } };
   let winners = load();
   const starred = spec => { const w = Quadrat.settle(spec); return winners.some(v => same(v, w)); };
   function star(spec) { const w = Quadrat.settle(spec), on = !starred(w); winners = on ? [...winners, w] : winners.filter(v => !same(v, w)); keep(); return on; }
   function keep() { try { localStorage.setItem(KEY, JSON.stringify(winners)); } catch {} dress(); }
-  addEventListener('storage', e => { if (e.key === KEY) { winners = load(); dress(); } });
+  addEventListener('storage', e => { if (e.key === KEY) { winners = load(); dress(); recall(); } });
 
   // Puts the controls in step with what is on show.
   function dress() {
-    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; if (mode !== 'tray') picks = null; $('sheet').className = mode + (picks ? ' picking' : ''); $('mutate').textContent = mode === 'grid' && parent?.pair ? 'Breed' : mode !== 'tray' ? 'Mutate' : !picks ? 'Breed' : picks.length ? 'One more' : 'Pick two'; $('mutate').title = mode === 'tray' ? 'Pick two winners and mix them (B)' : mode === 'grid' && parent?.pair ? 'Another litter from the same two (M)' : 'A grid of relatives, near and far (M)'; $('mutate').setAttribute('aria-pressed', !!picks); $('count-box').hidden = mode !== 'grid'; $('copy').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
+    $('sheet').hidden = mode === 'one'; view.hidden = mode !== 'one'; if (mode !== 'tray') picks = null; $('sheet').className = mode + (picks ? ' picking' : ''); $('mutate').textContent = mode === 'grid' && parent?.pair ? 'Breed' : mode !== 'tray' ? 'Mutate' : !picks ? 'Breed' : picks.length ? 'One more' : 'Pick two'; $('mutate').title = mode === 'tray' ? 'Pick two winners and mix them (B)' : mode === 'grid' && parent?.pair ? 'Another litter from the same two (M)' : 'A grid of relatives, near and far (M)'; $('mutate').setAttribute('aria-pressed', !!picks); $('count-box').hidden = mode !== 'grid'; $('copy').hidden = $('image').hidden = mode !== 'tray'; $('star').hidden = mode !== 'one';
     $('grid').setAttribute('aria-pressed', mode === 'grid'); $('winners').setAttribute('aria-pressed', mode === 'tray'); $('tally').textContent = winners.length; $('star').setAttribute('aria-pressed', !!now && starred(now));
     $('save').disabled = !busy && (mode === 'grid' || mode === 'tray' && !winners.length); $('copy').disabled = !winners.length; $('save-text').textContent = busy ? 'Stop' : mode === 'tray' ? 'All ' + winners.length : 'Save'; $('mutate').disabled = busy || mode === 'tray' && winners.length < 2 || mode === 'grid' && !parent; $('back').disabled = mode === 'grid' ? !past.length : mode === 'one' ? !trail.length && !origin : false;
-    for (const id of ['size', 'finish', 'style', 'count', 'random', 'grid', 'winners', 'seed']) $(id).disabled = busy;
+    for (const id of ['size', 'finish', 'style', 'count', 'random', 'grid', 'winners', 'seed', 'image']) $(id).disabled = busy;
   }
 
   async function draw(what, back) { // a seed, or a whole recipe
     if (busy) return; const spec = typeof what === 'string' ? recipe(what.trim() || Quadrat.randomSeed()) : what; if (!back && now && now.seed !== spec.seed) trail.push(now);
-    now = spec; mode = 'one'; origin = ''; $('seed').value = now.seed; $('go').hidden = true; note(); const w = Quadrat.settle(now); view.title = `${w.style}, ${w.palette}`; dress();
+    now = spec; mode = 'one'; origin = ''; $('seed').value = now.seed; $('go').hidden = true; note(); const w = Quadrat.settle(now); view.title = `${w.style}, ${w.palette}`; dress(); absent([w]);
     const id = ++turn; drop(); progress(.02); const quick = [...shelf].reverse().find(([k]) => k.startsWith(`${name(w)}|${$('finish').value}|`)); if (quick) ctx.drawImage(quick[1], 0, 0, PREVIEW, PREVIEW); // the thumbnail stands in until the real one is ready
     await render(w, PREVIEW, ctx, PREVIEW, Math.ceil(PREVIEW / Math.max(1, Math.min(6, crew.length))), v => { if (id === turn) progress(v); }, () => id === turn).catch(e => { if (id === turn) { progress(1); $('status').textContent = String(e); } });
   }
@@ -157,7 +160,7 @@
     best = Math.min(best, 420); $('sheet').style.setProperty('--cols', cols); $('sheet').style.setProperty('--cell', best + 'px'); return best;
   }
   function lay(specs) {
-    const id = ++turn, box = $('sheet'); drop(); progress(1); shown = specs; box.textContent = ''; dress(); if (!specs.length) { box.innerHTML = '<p>Nothing starred yet. Open the grid and star the ones you like.</p>'; $('sheet').style.setProperty('--cols', 1); return; }
+    const id = ++turn, box = $('sheet'); drop(); progress(1); shown = specs; box.textContent = ''; dress(); if (!specs.length) { box.innerHTML = '<p>Nothing starred yet. Open the grid and star the ones you like, or add an image of your own.</p>'; $('sheet').style.setProperty('--cols', 1); return; } absent(specs);
     const px = Math.max(150, Math.min(480, Math.round(fit() * Math.min(2, devicePixelRatio || 1)))); let k = 0;
     for (const spec of specs) {
       const d = document.createElement('div'), b = document.createElement('button'), o = document.createElement('button'), w = Quadrat.settle(spec), c = thumb(w, px, () => { if (id === turn) progress(++k / specs.length); }); d.className = 'card'; b.type = o.type = 'button'; b.className = 'pic'; o.className = 'open';
@@ -192,9 +195,45 @@
     $('copy').textContent = ok ? 'Copied' : 'Failed'; setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
   }
   addEventListener('paste', e => {
+    const pics = [...e.clipboardData.files].filter(f => f.type.startsWith('image/')); if (pics.length) { e.preventDefault(); return add(pics); }
     if (mode !== 'tray' || busy || e.target.matches('input')) return; const found = clean(e.clipboardData.getData('text').split(/\r?\n/).map(l => { const p = l.split(',').map(v => v.trim()); return p.length < 3 ? null : { palette: p.pop(), style: p.pop(), seed: p.join(', ') }; }));
     for (const w of found) if (!winners.some(v => same(v, w))) winners.push(w); keep(); tray();
   });
+
+  // ---- pictures of your own. A picture becomes a winner, to be bred like any other. It never leaves the
+  // device: the browser keeps a small grey copy, and the seed only holds its name and a code made from the
+  // file. So a seed opened elsewhere draws a crossed box until the same file is added there.
+  const DAY = 864e5; let hush = 0;
+  function say(text) { $('say').textContent = $('status').textContent = text; $('say').hidden = !text; clearTimeout(hush); hush = setTimeout(() => { $('say').hidden = true; }, 7000); }
+  function absent(specs) { if (known && specs.some(s => lacks(s.seed).length)) say('A crossed box is an image this device doesn\u2019t have. Add the same file in Winners to bring it back.'); }
+  const store = (how, go) => new Promise((ok, no) => { const q = indexedDB.open('quadrat', 1); q.onupgradeneeded = () => q.result.createObjectStore('images', { keyPath: 'key' }); q.onerror = () => no(q.error); q.onblocked = () => no(new Error('blocked')); q.onsuccess = () => { const db = q.result; try { const t = db.transaction('images', how), r = go(t.objectStore('images')); t.oncomplete = () => { db.close(); ok(r?.result); }; t.onabort = t.onerror = () => { db.close(); no(t.error); }; } catch (e) { db.close(); no(e); } }; });
+  function hold(v) { if (stash.has(v.key)) return; stash.set(v.key, v); Quadrat.lend(v.key, v.w, v.h, v.data); for (const [k, c] of shelf) if (k.toLowerCase().includes(v.key)) { shelf.delete(k); stock -= c.width * c.width; } }
+  let known = false; // true once the kept pictures have been looked up
+  async function recall() {
+    try { const used = new Set(winners.flatMap(w => Quadrat.borrows(w.seed))), all = await store('readonly', s => s.getAll()), old = all.filter(v => Date.now() - v.at > 30 * DAY && !used.has(v.key)), aging = all.filter(v => Date.now() - v.at > DAY && used.has(v.key)); for (const v of all) if (!old.includes(v)) hold(v);
+      if (old.length || aging.length) await store('readwrite', s => { for (const v of old) s.delete(v.key); for (const v of aging) s.put({ ...v, at: Date.now() }); }); } catch {} // a picture no winner has used for a month is let go
+    known = true;
+  }
+  async function grey(file) { // the right way up, on white, small
+    const url = URL.createObjectURL(file); try {
+      const im = new Image(); im.src = url; await im.decode(); const W = im.naturalWidth || 800, H = im.naturalHeight || 800, k = Math.min(Math.max(1, 200 / Math.min(W, H)), 1600 / Math.max(W, H), Math.max(800, Math.min(W, H, 200)) / Math.min(W, H)), w = Math.max(16, Math.round(W * k)), h = Math.max(16, Math.round(H * k));
+      const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); c.width = w; c.height = h; x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w, h); const p = x.getImageData(0, 0, w, h).data, data = new Uint8Array(w * h); for (let i = 0; i < data.length; i++) data[i] = p[i * 4] * .299 + p[i * 4 + 1] * .587 + p[i * 4 + 2] * .114 + .5; c.width = 0; return { w, h, data };
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function mark(file) { const b = new Uint8Array(await file.arrayBuffer()); let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 13; return (h >>> 0).toString(16).padStart(8, '0'); }
+  const title = file => (file.name || '').replace(/\.[^.]*$/, '').normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/\balt\b/g, '').trim().slice(0, 24).split(/ +/).filter(Boolean).map(v => /^[0-9a-f]{8}$/.test(v) ? v.slice(0, 7) : v).join(' ') || 'image'; // no word that could pass for the code
+  async function add(files) {
+    if (busy || !files.length) return; let good = 0, back = 0, bad = 0, kept = true; say('Reading\u2026');
+    for (const f of files) try {
+      const key = await mark(f), seed = `@${title(f)} ${key}`, need = winners.some(w => Quadrat.borrows(w.seed).includes(key)), v = stash.get(key) ?? { key, at: Date.now(), ...await grey(f) }; if (!stash.has(key) && need) back++; hold(v); await store('readwrite', s => s.put({ ...v, at: Date.now() })).catch(() => { kept = false; });
+      if (!winners.some(w => w.style === 'image' && Quadrat.borrows(w.seed)[0] === key)) winners = [Quadrat.settle({ seed }), ...winners]; good++; // new ones first, where they are easy to find
+    } catch { bad++; }
+    if (good) { try { navigator.storage?.persist?.().catch(() => {}); } catch {} keep(); tray(); $('sheet').scrollTop = 0; }
+    say([bad && (bad > 1 ? `${bad} files couldn\u2019t be read as images.` : 'That file couldn\u2019t be read as an image.'), good && (back ? 'Image restored.' : winners.some(w => w.style !== 'image') ? 'Added. Tap Breed, then pick it and a drawing.' : 'Added. Star a drawing or two, then breed them with it here.'), good && !kept && 'This browser won\u2019t keep it after the page closes.'].filter(Boolean).join(' '));
+  }
+  $('image').onclick = () => $('files').click(); $('files').onchange = () => { const f = [...$('files').files]; $('files').value = ''; add(f); };
+  addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  addEventListener('drop', e => { if (e.dataTransfer.files.length) { e.preventDefault(); add([...e.dataTransfer.files]); } });
 
   // ---- saving. The file carries its own recipe, and says 300 dpi.
   const crcs = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ n >>> 1 : n >>> 1; return n >>> 0; });
@@ -240,7 +279,7 @@
   addEventListener('resize', fit);
   addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'arrowright') { e.preventDefault(); fresh(); } if (k === 'arrowleft') { e.preventDefault(); back(); } if (k === 'g') $('grid').click(); if (k === 'w') $('winners').click(); if (k === 'm' && mode !== 'tray' || k === 'b' && mode === 'tray') $('mutate').click(); if (k === 'escape' && picks) $('mutate').click(); if (k === 's' && mode === 'one') $('star').click(); });
   addEventListener('hashchange', () => draw(read()));
-  draw(read());
+  const first = recall(), wants = Quadrat.borrows(read()).length; if (!wants) draw(read()); else Promise.race([first, new Promise(ok => setTimeout(ok, 2500))]).then(() => { known = true; draw(read()); });
 })();
 </script>
 </body>

@@ -1,6 +1,6 @@
 const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.14', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.15', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
@@ -17,7 +17,7 @@ const Quadrat = (() => {
   const known = new Map(), pair = root => {
     if (root[0] !== '[') return null; if (known.has(root)) return known.get(root);
     const take = i => { let deep = 0; for (let j = i; j < root.length; j++) { if (root[j] === '[') deep++; if (root[j] === ']' && !--deep) return j; } return -1; }, a = take(0), sep = '] x [', b = a > 0 && root.startsWith(sep, a) ? take(a + 4) : -1, n = b > 0 && root.slice(b + 1).match(/^ (\d{1,6})$/);
-    const one = s => { const m = s.match(/^(.+) \/ ([a-z]+) \/ ([a-z]+)$/), style = m && STYLES.find(v => v === m[2]), palette = m && Object.keys(PALETTES).find(v => v.toLowerCase() === m[3]); return style && palette ? { seed: m[1], style, palette } : null; };
+    const one = s => { const m = s.match(/^(.+) \/ ([a-z]+) \/ ([a-z]+)$/), style = m && KINDS.find(v => v === m[2]), palette = m && Object.keys(PALETTES).find(v => v.toLowerCase() === m[3]); return style && palette ? { seed: m[1], style, palette } : null; };
     const A = n && one(root.slice(1, a)), B = n && one(root.slice(a + 5, b)), found = A && B ? { A, B, n: +n[1] } : null; if (known.size > 4000) known.clear(); known.set(root, found); return found;
   };
   const cross2 = (a, b, n) => `[${a.seed} / ${a.style} / ${a.palette}] x [${b.seed} / ${b.style} / ${b.palette}] ${n}`.toLowerCase();
@@ -25,8 +25,9 @@ const Quadrat = (() => {
   // 0 its drawing, crop and colors. 1 the crossing, layering and colors. 2 and 3 its own drawing, laid
   // through P's. 4 the shapes. 5 every other choice in the drawing if both have the same style.
   function breed(root) {
-    const two = pair(root); if (!two) return null; const { A, B, n } = two, d = dice(root + '/genes'), [P, Q] = floor(n / 6) % 2 ? [B, A] : [A, B], how = n % 6, from = {}; for (const k of GENES) from[k] = P;
-    const give = (...ks) => ks.forEach(k => { from[k] = Q; }), maybe = (...ks) => ks.forEach(k => { if (d() < .5) from[k] = Q; }), kid = { P, Q, from, guest: null, weave: false, show: false, turn: false };
+    const two = pair(root); if (!two) return null; const { A, B, n } = two, d = dice(root + '/genes'), photo = B.style === 'image' ? B : A.style === 'image' ? A : null, [P, Q] = photo ? [photo === B ? A : B, photo] : floor(n / 6) % 2 ? [B, A] : [A, B], how = n % 6, from = {}; for (const k of GENES) from[k] = P;
+    const give = (...ks) => ks.forEach(k => { from[k] = Q; }), maybe = (...ks) => ks.forEach(k => { if (d() < .5) from[k] = Q; }), kid = { P, Q, from, guest: null, weave: false, show: false, turn: false, photo, draw: P };
+    if (photo) { if (floor(n / 6) % 2) from.palette = Q; return kid; } // see photo.js
     if (how === 0) { give('view', 'frame', 'over', 'palette'); kid.guest = Q; }
     if (how === 1) { give('cross', 'over', 'palette'); maybe('view', 'line'); kid.turn = true; }
     if (how === 2 || how === 3) { kid.guest = Q; maybe('palette', 'view', 'line', 'over'); }
@@ -319,11 +320,12 @@ const Quadrat = (() => {
   // file can supply them instead without the styles knowing the difference.
   function settle({ seed, style, palette }) { // the seed decides whatever was left open. Relatives keep the style; one in five changes its colors
     const { root, alts } = family(seed), kid = breed(root), r = stream(root, 'plan'); let a = r.pick(['plate', 'plate', 'plate', 'plate', 'plate', 'chart', 'chart', 'chart', 'chart', 'specimen', 'specimen', 'specimen', 'specimen', 'vista', 'spiro', 'spiro', 'freakout']); const inks = q => q.pick(q.chance(.78) ? DRY : Object.keys(PALETTES).slice(DRY.length)); let b = inks(r), trail = root; if (kid) { a = kid.P.style; b = kid.from.palette.palette; }
-    for (const n of alts) { trail += ' alt ' + n; const q = stream(trail.replace(/ alt /g, ' kin '), 'inks'); if (q.chance(.25)) b = inks(q); if (n % 10 === 6 || n % 10 === 9) a = q.pick(STYLES.filter(s => s !== a)); } return { seed, style: styles[style] ? style : a, palette: PALETTES[palette] ? palette : b };
+    for (const n of alts) { trail += ' alt ' + n; const q = stream(trail.replace(/ alt /g, ' kin '), 'inks'); if (q.chance(.25)) b = inks(q); if (n % 10 === 6 || n % 10 === 9) a = q.pick(STYLES.filter(s => s !== a)); } return { seed, style: keyOf(root) ? 'image' : styles[style] ? style : a, palette: PALETTES[palette] ? palette : b };
   }
   // The drawing itself, before anything is laid over it. A child of two pictures may be made of both.
   function drawing(seed, style, traits, T = {}) {
     const t = stream(seed, 'traits'); for (const k of ['energy', 'density', 'weight']) { const v = t.f(); T[k] = clamp(traits[k] ?? v); }
+    const photo = photoPlan(seed); if (photo) return { steps: photo, T, made: true };
     kit = later(stream(seed, 'forms')); want = been(seed, [2, 7, 8], 'forms'); // a child bred for its shapes, or its crossing, has to show them
     const steps = styles[style](stream(seed, style), T), guest = breed(family(seed).root)?.guest; if (!guest) return { steps, T, made: false };
     const other = { style: guest.style, steps: null }; const hold = [kit, want]; other.steps = drawing(guest.seed, guest.style, traits).steps; [kit, want] = hold;
@@ -332,6 +334,7 @@ const Quadrat = (() => {
   }
   function plan({ seed, style, palette, traits = {}, finish = 'print' }) {
     ({ style, palette } = settle({ seed, style, palette })); 
+    const photo = photoPlan(seed); if (photo) return { seed, style, palette, finish: FINISHES.includes(finish) ? finish : 'print', traits, steps: photo, slip: [...Array(6)].map((_, i) => i ? [.0004 * cos(i), .0004 * sin(i)] : [0, 0]), salt: floor(dice(seed.toLowerCase() + '/press')() * 1e9) };
     const line = stream(seed, 'line').range(.32, .8); const { steps: first, T, made } = drawing(seed, style, traits), fresh = d => family(seed).alts.some(n => d.includes(n % 10)); let steps = first; const fr = stream(seed, 'frame'), frame = fr.f(), ac = stream(seed, 'accident'); const mixed = made ? fresh([4, 8]) : stream(seed, 'mixed').chance(.4) || been(seed, [4, 8], 'cross') || want && !['plate', 'specimen', 'freakout'].includes(style); const own = settle({ seed }).palette, unless = (was, now) => now === was || !blank(now, own) ? now : was; if (mixed) steps = unless(steps, cross(steps, style, seed, T)); if (ac.chance(mixed || made ? .16 : style === 'vista' ? .2 : .4) || (made ? fresh([5]) : been(seed, [5], 'over'))) steps = unless(steps, overlay(steps, ac)); steps = steps.map(f => finer(line, f)); steps = unless(steps, look(steps, style, own, stream(seed, 'view'), been(seed, [3, 7], 'view'))); // always judged in the seed's own colors, so a new palette never moves the crop
     if (frame < .1) { const m = fr.range(.035, .06), q = join(rect(-1, -1, 3, 3)); q.roundRect(m, m, 1 - 2 * m, 1 - 2 * m, 0); const f = p => p.fill(q, -1, false, 'evenodd'); f.part = 'Frame'; steps.push(f); }
     const pr = stream(seed, 'press'), slip = [...Array(6)].map((_, i) => { const a = pr.range(0, TAU), d = i ? pr.range(.0002, .0011) : 0; return [cos(a) * d, sin(a) * d]; });
@@ -409,7 +412,8 @@ const Quadrat = (() => {
     return out;
   }
 
+  /*PHOTO*/
   /*SVG*/
   /*NAMES*/
-  return { VERSION, STYLES, PALETTES, FINISHES, settle, breed: cross2, plan, print, svg, randomSeed };
+  return { VERSION, STYLES, PALETTES, FINISHES, settle, breed: cross2, plan, print, svg, randomSeed, lend, borrows, KINDS };
 })();
