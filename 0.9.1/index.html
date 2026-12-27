@@ -69,7 +69,7 @@
     <label class="box pick" id="count-box" title="Thumbnails per grid" hidden><select id="count" aria-label="Thumbnails per grid"><option>12</option><option selected>48</option><option>120</option></select></label>
     <button type="button" id="copy" title="Copy the list. Paste a list here to bring it back." hidden>Copy</button>
     <button type="button" id="mutate" title="A grid of near relatives (M)">Mutate</button>
-    <label class="box pick" title="Raster finish. Not used in an SVG."><select id="finish" aria-label="Raster finish"><option value="print">Print</option><option value="flat">Flat</option><option value="copier">Copier</option><option value="wash">Copier: wash</option><option value="melt">Copier: melt</option><option value="swap">Copier: swap</option><option value="coarse">Coarse</option><option value="edges">Edges</option></select></label>
+    <label class="box pick" title="Raster finish. Not used in an SVG."><select id="finish" aria-label="Raster finish"><option value="print">Print</option><option value="flat">Flat</option><option value="copier">Copier</option><option value="swap">Copier: swap</option><option value="slab">Copier: slab</option><option value="coarse">Coarse</option><option value="edges">Edges</option></select></label>
     <label class="box pick" title="PNG size in pixels, or SVG with layers"><select id="size" aria-label="Export size"><option>1200</option><option selected>3000</option><option value="6000">6000 !</option><option value="svg">SVG</option></select></label>
     <button type="button" id="save" title="Download"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><span id="save-text"></span></button>
   </div>
@@ -81,7 +81,7 @@
 <script id="engine">
 const Quadrat = (() => {
   // Every picture lives in a unit square, so any size is the same drawing.
-  const VERSION = '0.9.1c', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
+  const VERSION = '0.9.1d', TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
   const { sin, cos, PI, hypot, atan2, abs, floor, min, max, sqrt, pow, round } = Math;
 
   // ---- chance. Each part of a picture has its own stream, so changing one leaves the others alone.
@@ -872,13 +872,14 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
 
   // Finishes are pixels only. An SVG has no use for them.
   //   print: grain and a slight misfit. flat: neither. copier: a copy of a copy.
-  //   wash, melt, swap: color copies gone wrong. The colors bleach and smear, slide off the drawing, or come out in the wrong toner.
+  //   swap: each color is copied on its own, in the wrong toner. slab: the picture boiled down to a few huge masses.
   //   coarse: one screen of very large dots. edges: only the places where something changes.
-  const FINISHES = ['print', 'flat', 'copier', 'wash', 'melt', 'swap', 'coarse', 'edges'], TONER = ['wash', 'melt', 'swap'];
+  const FINISHES = ['print', 'flat', 'copier', 'swap', 'slab', 'coarse', 'edges'];
 
   // Prints one tile of a picture that is `size` pixels square.
+  const plan_ = q => plan(q); // inside print, `plan` is the picture being printed
   function print(plan, size, x0 = 0, y0 = 0, w = size, h = size) {
-    const kind = plan.finish, loose = kind === 'print' || kind === 'copier' ? 1 : 0, m = Math.ceil(size * (TONER.includes(kind) ? .13 : kind === 'coarse' ? .034 : .003)) + 2, W = w + 2 * m, H = h + 2 * m, ctx = [0, 1].map(() => { const x = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }); x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.setTransform(size, 0, 0, size, m - x0, m - y0); return x; });
+    const kind = plan.finish, loose = kind === 'print' || kind === 'copier' ? 1 : 0, m = Math.ceil(size * (kind === 'swap' ? .13 : kind === 'slab' ? .006 : kind === 'coarse' ? .034 : .003)) + 2, W = w + 2 * m, H = h + 2 * m, ctx = [0, 1].map(() => { const x = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }); x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.setTransform(size, 0, 0, size, m - x0, m - y0); return x; });
     const p = pen(...ctx, { W, H, x0: x0 - m, y0: y0 - m, S: size }); for (const s of plan.steps) s(p);
     const src = ctx.map(x => x.getImageData(0, 0, W, H).data), out = new ImageData(w, h), o = out.data, [paper, ...inks] = PALETTES[plan.palette].map(rgb);
     const run = inks.map((c, i) => ({ i, c })).reverse().map(({ i, c }) => { // light inks first, key last
@@ -899,26 +900,33 @@ const board = (at, u) => { const q = new Path(), z = v => hz + (1.02 - hz) / v; 
         for (let c = 0; c < 3; c++) o[q + c] = paper[c] + (key[c] - paper[c]) * v; o[q + 3] = 255; }
       return out;
     }
-    if (TONER.includes(kind)) { // a black copy of the picture, and its colors handled separately and badly
-      const pic = new Uint8ClampedArray(W * H * 3), light = new Uint8ClampedArray(W * H); for (let k = 0; k < W * H; k++) { let r = paper[0], g = paper[1], b = paper[2]; for (let i = inks.length - 1; i >= 0; i--) { const v = src[i < 3 ? 0 : 1][k * 4 + i % 3] / 255; if (v) { r += v * (inks[i][0] - r); g += v * (inks[i][1] - g); b += v * (inks[i][2] - b); } } pic[k * 3] = r; pic[k * 3 + 1] = g; pic[k * 3 + 2] = b; light[k] = r * .3 + g * .59 + b * .11; }
-      const spot = (X, Y) => { X = clamp(X, 0, W - 1.001); Y = clamp(Y, 0, H - 1.001); const i = X | 0, j = Y | 0; return [j * W + i, X - i, Y - j]; }, get = ([k, a, b], c) => { k = k * 3 + c; const s = W * 3; return (pic[k] * (1 - a) + pic[k + 3] * a) * (1 - b) + (pic[k + s] * (1 - a) + pic[k + s + 3] * a) * b; }, see = ([k, a, b]) => ((light[k] * (1 - a) + light[k + 1] * a) * (1 - b) + (light[k + W] * (1 - a) + light[k + W + 1] * a) * b) / 255;
-      const tone = c => (c[0] * .3 + c[1] * .59 + c[2] * .11), low = tone(inks[0]) / 255, high = max(tone(paper) / 255, low + .3), P = paper.map(c => c - tone(paper)); // color is counted from the paper's own
-      const cloud = (u, v, f, s) => noise(u, v, f, s) * .65 + noise(u, v, f * 2.7, s + 7) * .35, tilt = [1, -1, 0][S % 3], C = [0, 0, 0], sheet = [238, 234, 224], soot = [[36, 32, 46], [44, 30, 32], [28, 38, 44]][(S >> 2) % 3];
-      const pull = v => { const n = noise(0, v, 5, S + 40) - .5, k = noise(0, v, 26, S + 41) - .5; return clamp(n * n * n * .7 + (noise(0, v, 8, S + 42) > .7 ? k * .1 : 0), -.1, .1) * size; }; // the original moved while it was being read
-      const set = [[[24, 150, 165], [232, 92, 84], [240, 196, 92]], [[62, 82, 178], [240, 128, 160], [236, 214, 130]], [[46, 128, 92], [240, 130, 60], [190, 170, 222]], [[96, 160, 206], [150, 78, 52], [242, 170, 176]], [[120, 96, 170], [214, 180, 40], [130, 200, 180]]][(S >> 4) % 5], order = [[0, 1, 2], [1, 2, 0], [2, 0, 1]][(S >> 7) % 3];
-      for (let y = 0, q = 0; y < h; y++) { const V = (y + y0) / size, Y = y + m, D = kind === 'melt' ? pull(V) : 0;
-        for (let x = 0; x < w; x++, q += 4) { const u = (x + x0) / size, X = x + m, gr = hash(u * 3000 | 0, V * 3000 | 0, S) - .5, L0 = see(spot(X + D, Y)), near = .007 * size, L = kind === 'swap' ? L0 : L0 + min(0, L0 - (see(spot(X + D - near, Y)) + see(spot(X + D + near, Y)) + see(spot(X + D, Y - near)) + see(spot(X + D, Y + near))) / 4) * 2.6, streak = noise(u, 0, 240, S) > .86 ? .1 : 0, patch = cloud(u, V, 3, S + 3), lines = clamp(((L - low) / (high - low) - (kind === 'swap' ? .13 : .2) + (noise(u, V, 5, S) - .5) * .2) * 5 + .5 + gr * .7 + streak);
-          if (kind === 'swap') { // each layer of color is copied on its own, in the wrong toner
-            const t = .006 * size; let r = 1, g = 1, b = 1; for (let i = 0; i < 3; i++) { const p = i === 0 ? spot(X + t, Y - t) : i === 1 ? spot(X - t * 1.5, Y + t * .4) : spot(X + t * .3, Y + t * 1.6), v = clamp(([.62, .5, .5][i] - get(p, i) / (paper[i] || 1) + (cloud(u, V, 2.6 + i * 1.1, S + 60 + i) - .5) * 1.5 + (hash(u * 2200 | 0, V * 2200 | 0, S + i * 9) - .5) * .5) * 3.4 + .3) * .92, c = set[order[i]]; r *= 1 - v + v * c[0] / 255; g *= 1 - v + v * c[1] / 255; b *= 1 - v + v * c[2] / 255; }
-            C[0] = r * sheet[0]; C[1] = g * sheet[1]; C[2] = b * sheet[2];
-          } else {
-            let r = 0, g = 0, b = 0, s;
-            if (kind === 'wash') { s = clamp((patch - .27) * 2.7, .06, 1.35); const dx = (noise(u, V, 2, S + 4) - .5) * .07 * size; for (let k = 0; k < 6; k++) { const p = spot(X + dx + tilt * k * .008 * size, Y - k * .012 * size); r += get(p, 0); g += get(p, 1); b += get(p, 2); } r /= 6; g /= 6; b /= 6; }
-            else { s = clamp((patch - .15) * 2.6, .3, 1.25); const e = noise(u, V, 15, S + 22) - .5, p = spot(X + ((cloud(u, V, 3.4, S + 20) - .5) * .3 + e * .035) * size, Y + ((cloud(u, V, 3.4, S + 21) - .5) * .3 + e * .035) * size); r = get(p, 0); g = get(p, 1); b = get(p, 2); }
-            const l = r * .3 + g * .59 + b * .11, c0 = r - l - P[0], c1 = g - l - P[1], c2 = b - l - P[2], much = abs(c0) + abs(c1) + abs(c2), gain = s * 1.6 * (1 + 2.2 / (1 + much / 26)), dim = max(0, high * 255 - l) * (kind === 'wash' ? .3 : .5) * s; // dull colors are pushed hardest
-            C[0] = sheet[0] - dim + c0 * gain + gr * 26; C[1] = sheet[1] - dim + c1 * gain + gr * 26; C[2] = sheet[2] - dim + c2 * gain + gr * 26;
-          }
-          const k = kind === 'swap' ? clamp(lines * 1.1 + .12) : lines; for (let c = 0; c < 3; c++) o[q + c] = C[c] * k + soot[c] * (1 - k) + .5; o[q + 3] = 255; } }
+    if (kind === 'swap' || kind === 'slab') {
+      const pic = new Uint8ClampedArray(W * H * 3); for (let k = 0; k < W * H; k++) { let r = paper[0], g = paper[1], b = paper[2]; for (let i = inks.length - 1; i >= 0; i--) { const v = src[i < 3 ? 0 : 1][k * 4 + i % 3] / 255; if (v) { r += v * (inks[i][0] - r); g += v * (inks[i][1] - g); b += v * (inks[i][2] - b); } } pic[k * 3] = r; pic[k * 3 + 1] = g; pic[k * 3 + 2] = b; }
+      const get = (X, Y, c) => { X = clamp(X, 0, W - 1.001); Y = clamp(Y, 0, H - 1.001); const i = X | 0, j = Y | 0, a = X - i, b = Y - j, k = (j * W + i) * 3 + c, s = W * 3; return (pic[k] * (1 - a) + pic[k + 3] * a) * (1 - b) + (pic[k + s] * (1 - a) + pic[k + s + 3] * a) * b; }, see = (X, Y) => (get(X, Y, 0) * .3 + get(X, Y, 1) * .59 + get(X, Y, 2) * .11) / 255;
+      const light = new Uint8ClampedArray(W * H); if (kind === 'swap') for (let k = 0; k < W * H; k++) { let r = paper[0], g = paper[1], b = paper[2]; for (let i = inks.length - 1; i >= 0; i--) { const v = src[i < 3 ? 0 : 1][k * 4 + i % 3] / 255; if (v) { r += v * (inks[i][0] - r); g += v * (inks[i][1] - g); b += v * (inks[i][2] - b); } } light[k] = r * .3 + g * .59 + b * .11; }
+      const cloud = (u, v, f, s) => noise(u, v, f, s) * .65 + noise(u, v, f * 2.7, s + 7) * .35, tone = c => c[0] * .3 + c[1] * .59 + c[2] * .11, sheet = [238, 234, 224];
+      if (kind === 'swap') { // each layer of color is copied on its own, in the wrong toner
+        const low = tone(inks[0]) / 255, high = max(tone(paper) / 255, low + .3), soot = [[36, 32, 46], [44, 30, 32], [28, 38, 44]][(S >> 2) % 3], t = .006 * size, order = [[0, 1, 2], [1, 2, 0], [2, 0, 1]][(S >> 7) % 3], C = [0, 0, 0];
+        const set = [[[24, 150, 165], [232, 92, 84], [240, 196, 92]], [[62, 82, 178], [240, 128, 160], [236, 214, 130]], [[46, 128, 92], [240, 130, 60], [190, 170, 222]], [[96, 160, 206], [150, 78, 52], [242, 170, 176]], [[120, 96, 170], [214, 180, 40], [130, 200, 180]]][(S >> 4) % 5];
+        for (let y = 0, q = 0; y < h; y++) { const V = (y + y0) / size, Y = y + m; for (let x = 0; x < w; x++, q += 4) { const u = (x + x0) / size, X = x + m, gr = hash(u * 3000 | 0, V * 3000 | 0, S) - .5, streak = noise(u, 0, 240, S) > .86 ? .1 : 0, lines = clamp(((light[Y * W + X] / 255 - low) / (high - low) - .13 + (noise(u, V, 5, S) - .5) * .2) * 5 + .5 + gr * .7 + streak);
+          let r = 1, g = 1, b = 1; for (let i = 0; i < 3; i++) { const from = i === 0 ? get(X + t, Y - t, 0) : i === 1 ? get(X - t * 1.5, Y + t * .4, 1) : get(X + t * .3, Y + t * 1.6, 2), v = clamp(([.62, .5, .5][i] - from / (paper[i] || 1) + (cloud(u, V, 2.6 + i * 1.1, S + 60 + i) - .5) * 1.5 + (hash(u * 2200 | 0, V * 2200 | 0, S + i * 9) - .5) * .5) * 3.4 + .3) * .92, c = set[order[i]]; r *= 1 - v + v * c[0] / 255; g *= 1 - v + v * c[1] / 255; b *= 1 - v + v * c[2] / 255; }
+          C[0] = r * sheet[0]; C[1] = g * sheet[1]; C[2] = b * sheet[2]; const k = clamp(lines * 1.1 + .12); for (let c = 0; c < 3; c++) o[q + c] = C[c] * k + soot[c] * (1 - k) + .5; o[q + 3] = 255; } }
+        return out;
+      }
+      // Slab. Seen from far away, detail is only darkness, and darkness has a shape. The whole picture is
+      // read small, so every tile of a big export agrees on where the masses are.
+      const F = dice('slab ' + S), pick = a => a[floor(F() * a.length)], between = (a, b) => a + (b - a) * F(), n = 320;
+      const far = (p, r) => { const d = print({ ...p, finish: 'flat' }, n).data; let a = new Float32Array(n * n), b = new Float32Array(n * n); for (let k = 0; k < a.length; k++) a[k] = (d[k * 4] * .3 + d[k * 4 + 1] * .59 + d[k * 4 + 2] * .11) / 255; for (let go = 0; go < 6; go++) { const step = go % 2 ? n : 1; for (let j = 0; j < n; j++) { const at = go % 2 ? j : j * n; let s = 0; const g = i => a[at + clamp(i, 0, n - 1) * step]; for (let i = -r; i <= r; i++) s += g(i); for (let i = 0; i < n; i++) { b[at + i * step] = s / (2 * r + 1); s += g(i + r + 1) - g(i - r); } } [a, b] = [b, a]; } const q = Float32Array.from(a).sort(); return { under: v => { let a = 0, b = q.length; while (a < b) { const k = a + b >> 1; if (q[k] < v) a = k + 1; else b = k; } return a / q.length; }, cut: f => q[clamp(floor(f * n * n), 0, n * n - 1)], span: max(.06, q[floor(n * n * .95)] - q[floor(n * n * .05)]), at: (u, v) => { const fold = t => { t = abs(t) % 2; return (t > 1 ? 2 - t : t) * (n - 1.001); }; u = fold(u); v = fold(v); const i = u | 0, j = v | 0, x = u - i, y = v - j, k = j * n + i; return (a[k] * (1 - x) + a[k + 1] * x) * (1 - y) + (a[k + n] * (1 - x) + a[k + n + 1] * x) * y; } }; };
+      const mass = far(plan, pick([1, 1, 2])), wide = F() < .3 ? far(plan_({ seed: plan.seed + ' alt ' + (10 * floor(1 + F() * 99) + 9) }), pick([2, 3, 5])) : far(plan, pick([2, 4, 6]));
+      // Cut where the picture falls apart by itself: the emptiest tone within reach.
+      const split = (m, a, b) => { let best = 0, few = 9; for (let k = 0; k <= 24; k++) { const v = m.cut(a + (b - a) * k / 24); for (const w of [v - m.span * .07, v + m.span * .07]) { const f = m.under(w + m.span * .06) - m.under(w - m.span * .06), c = m.under(w); if (c < a * .8 || c > 1 - (1 - b) * .8) continue; if (f + .1 * abs(c - (a + b) / 2) < few) { few = f + .1 * abs(c - (a + b) / 2); best = w; } } } return few < 9 ? best : m.cut((a + b) / 2); };
+      const sets = [[232, 84, 56], [222, 178, 60], [60, 120, 104], [206, 72, 48], [74, 84, 160], [196, 120, 60], [236, 120, 140], [170, 176, 60], [110, 160, 190], [160, 60, 60], [240, 196, 60], [44, 110, 150], [150, 190, 176], [238, 140, 50], [150, 150, 146], [186, 168, 130], [128, 104, 150]], t1 = pick(sets), t2 = pick(sets), soot = pick([[24, 23, 28], [24, 23, 28], [30, 27, 26], [24, 34, 62], [70, 24, 30], [22, 48, 42]]);
+      const cut0 = split(mass, .28, .66), z = pick([1.5, 2.2, 3, 4.2]), a = pick([0, 1, 1, 2, 3, .5]) * PI / 2, mirror = F() < .4 ? -1 : 1, ca = cos(a) / z, sa = sin(a) / z, cx = between(.25, .75), cy = between(.25, .75), tilt = F() < .5 ? -1 : 1, cut1 = split(wide, .25, .75), on = F() < .4, second = F() < .45, cut2 = split(mass, cut0 > 0 ? min(.8, mass.under(cut0) + .08) : .5, .93), say = on && (tilt > 0 ? wide.under(cut1) : 1 - wide.under(cut1)) > .55 ? -tilt : tilt; // an opaque shape may not bury the picture
+      const press = (d, soft, gr) => clamp(d * soft + .5 + gr), e = .0016 * size;
+      for (let y = 0, q = 0; y < h; y++) { const V = (y + y0) / size, Y = y + m; for (let x = 0; x < w; x++, q += 4) { const u = (x + x0) / size, X = x + m, i = u * 3000 | 0, j = V * 3000 | 0, g0 = hash(i, j, S) - .5, g1 = hash(i, j, S + 3) - .5, crumb = (noise(u, V, 260, S + 6) - .5) * .1 + (cloud(u, V, 5, S + 8) - .5) * .16, streak = noise(u, 0, 240, S) > .9 ? .06 : 0, pin = hash(i >> 1, j >> 1, S + 1);
+        const p = (u - .5) * mirror, r2 = V - .5, M = mass.at(u, V), L = (see(X, Y) * 2 + see(X - e, Y) + see(X + e, Y) + see(X, Y - e) + see(X, Y + e)) / 6, D = M * .62 + L * .38;
+        const v0 = press((cut0 - D) / mass.span + crumb * .8 - streak, 16, g0 * .8) * (pin > .9975 ? .3 : 1), v1 = press((cut1 - wide.at(cx + p * ca - r2 * sa, cy + p * sa + r2 * ca)) / wide.span * say + crumb * .7, 22, g1 * .7) * (pin < .002 ? .2 : .97), v2 = second ? press((cut2 - M) / mass.span + crumb * .6, 14, g1 * .8) * .95 : 0;
+        for (let c = 0; c < 3; c++) { let C = sheet[c] * (1 - v2 + v2 * t2[c] / 255); if (!on) C *= 1 - v1 + v1 * t1[c] / 255; C += (soot[c] - C) * v0; if (on) C += (t1[c] * .97 - C) * v1; o[q + c] = C + .5 + g0 * 7; } o[q + 3] = 255; } }
       return out;
     }
     for (let y = 0, q = 0; y < h; y++) { const V = (y + y0) / size, gy = (y + y0) / size * N | 0, cy = (y + y0) / size * 90, ry = cy | 0, ty = smooth(cy - ry);
