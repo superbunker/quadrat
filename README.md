@@ -23,6 +23,7 @@ Or open `index.html` on your own computer. There is nothing to install.
 - The recipe is in the address after `#`, so a picture can be bookmarked.
 
 ## Tracing a cover back
+Drop a saved PNG or SVG on the page, or add it with **Image** in Winners. One file opens as its seed, style, palette and finish; several at once join the winners. The recipe is read from inside the file, or from the filename if an app has stripped it out. A file from version 0.9 or 0.9.1 opens on the 0.9.1 page. Versions before 0.9, and 0.10 itself, drew things differently, so those open but will not match.
 The filename holds seed, style, palette and generator version. Past 90 letters the seed is cut short there and given a code. The PNG's Description field, and the SVG's `desc`, always hold the whole recipe.
 A seed gives the same picture only for as long as the generator is unchanged, so raise `VERSION` in the engine whenever a change alters old seeds. Earlier versions are in git, and version 0.9.1 is still running at https://superbunker.github.io/quadrat/0.9.1/ for pictures starred before the shapes changed. It has Breed too, and draws old seeds as it always did. Both pages share one list of winners.
 

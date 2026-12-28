@@ -70,7 +70,7 @@
     <label class="box pick" id="count-box" title="Thumbnails per grid" hidden><select id="count" aria-label="Thumbnails per grid"><option>12</option><option selected>48</option><option>120</option></select></label>
     <button type="button" id="copy" title="Copy the list. Paste a list here to bring it back." hidden>Copy</button>
     <button type="button" id="clear" title="Empty the list" hidden>Clear</button>
-    <button type="button" id="image" title="Add a picture of your own, to breed with a winner. It stays on this device." hidden>Image</button><input type="file" id="files" accept="image/*" multiple hidden>
+    <button type="button" id="image" title="Add a picture of your own, to breed with a winner. It stays on this device. A picture saved from here opens as its seed." hidden>Image</button><input type="file" id="files" accept="image/*" multiple hidden>
     <button type="button" id="mutate" title="A grid of relatives, near and far (M)">Mutate</button>
     <label class="box pick" title="Raster finish. Not used in an SVG."><select id="finish" aria-label="Raster finish"><option value="print">Print</option><option value="flat">Flat</option><option value="copier">Copier</option><option value="swap">Copier: swap</option><option value="slab">Copier: slab</option><option value="coarse">Coarse</option><option value="edges">Edges</option></select></label>
     <label class="box pick" title="PNG size in pixels, or SVG with layers"><select id="size" aria-label="Export size"><option>1200</option><option selected>3000</option><option value="6000">6000 !</option><option value="svg">SVG</option></select></label>
@@ -230,14 +230,38 @@
   }
   async function mark(file) { const b = new Uint8Array(await file.arrayBuffer()); let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 13; return (h >>> 0).toString(16).padStart(8, '0'); }
   const title = file => (file.name || '').replace(/\.[^.]*$/, '').normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/\balt\b/g, '').trim().slice(0, 24).split(/ +/).filter(Boolean).map(v => /^[0-9a-f]{8}$/.test(v) ? v.slice(0, 7) : v).join(' ') || 'image'; // no word that could pass for the code
+  // ---- a picture saved from here, handed back. The recipe is inside the file; if an app has stripped it, the
+  // filename will do, unless the seed was too long to fit there.
+  const sound = (seed, style, palette, finish, v) => { palette = Object.keys(Quadrat.PALETTES).find(k => k.toLowerCase() === palette.toLowerCase()); return clean([{ seed: seed.trim(), style, palette }]).map(w => ({ ...w, finish: finish || 'print', v }))[0] ?? null; };
+  const told = text => { const m = text.match(/^quadrat (\S+) \| seed: ([^]*) \| style: (\w+) \| palette: (\w+)(?: \| finish: (\w+))?\s*$/); return m && sound(m[2], m[3], m[4], m[5], m[1]); };
+  const NAMED = /^(.+)-([a-z]+)-([a-z]+)-v(\d+\.\d+(?:\.\d+)?[a-z]?)(?:-([a-z]+))?(?:-\d{3,4}\b|(?=\.svg)).*\.(?:png|svg|jpe?g|webp|heic)$/i;
+  function named(name) { const m = name.match(NAMED); if (!m || !Quadrat.KINDS.includes(m[2])) return null; const s = m[1], cut = s.length > 60 && /-(?=[a-z]*\d)[0-9a-z]{5,7}$/.test(s) || /-x-/.test(s) || !/^(?:(?!-alt-).)+(?:-alt-\d{1,4})*$/.test(s); return cut ? null : sound((m[2] === 'image' ? '@' : '') + s.replace(/-/g, ' '), m[2], m[3], m[5], m[4]); }
+  async function trace(file) {
+    try {
+      const head = new Uint8Array(await file.slice(0, 1 << 20).arrayBuffer()), v = new DataView(head.buffer), read = (a, b) => new TextDecoder().decode(head.subarray(a, b));
+      if (v.byteLength > 8 && v.getUint32(0) === 0x89504e47) for (let p = 8; p + 8 < head.length;) { const n = v.getUint32(p), type = read(p + 4, p + 8); if (type === 'IDAT') break; if (type === 'iTXt' && read(p + 8, p + 24) === 'Description\0\0\0\0\0') { const w = told(read(p + 24, p + 8 + n)); if (w) return w; } p += n + 12; }
+      else if (/svg/.test(file.type) || /\.svg$/i.test(file.name)) { const m = read(0, 1 << 18).match(/<desc>([^]*?)<\/desc>/), w = m && told(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')); if (w) return w; }
+    } catch {} return named(file.name || '');
+  }
+  // Which page draws a version's pictures as they were: this one, the other one, or neither.
+  const OLDPAGE = /^0\.9\.1/.test(Quadrat.VERSION);
+  function home(w) { const [, a, b] = w.v.match(/^0\.(\d+)(?:\.(\d+))?/)?.map(Number) ?? [0, 0, 0], mine = Quadrat.borrows(w.seed).length; if (a === 9) return mine && w.v < '0.9.1g' ? 'none' : OLDPAGE ? 'here' : 'there'; if (a > 10 || a === 10 && b >= 1) return mine && a < 16 ? 'none' : OLDPAGE ? 'there' : 'here'; return 'none'; }
+  function reopen(w) {
+    const at = home(w), born = Quadrat.settle({ seed: w.seed }), q = [encodeURIComponent(w.seed)], gone = !Quadrat.FINISHES.includes(w.finish); if (at === 'there' || born.style !== w.style && w.style !== 'image') q.push('style=' + w.style); if (at === 'there' || born.palette !== w.palette) q.push('color=' + w.palette); if (w.finish !== 'print' && !gone) q.push('finish=' + w.finish);
+    if (at === 'there') { location.href = (OLDPAGE ? '../index.html#' : '0.9.1/index.html#') + q.join('&'); return; }
+    try { history.replaceState(null, '', '#' + q.join('&')); } catch {} draw(read()); if (lacks(w.seed).length) return; say(at === 'none' ? `Opened its seed, but version ${w.v} drew things differently, so it won\u2019t match.` : gone ? `Opened from the file. Its finish, ${w.finish}, no longer exists.` : 'Opened from the file.');
+  }
   async function add(files) {
-    if (busy || !files.length) return; let good = 0, back = 0, bad = 0, kept = true; say('Reading\u2026');
+    if (busy || !files.length) return; const saved = await Promise.all(files.map(trace)); if (files.length === 1 && saved[0]) return reopen(saved[0]);
+    const mine = saved.filter(Boolean), odd = mine.filter(w => home(w) !== 'here').length, stripped = files.some((f, i) => !saved[i] && NAMED.test(f.name || '')); let news = 0; for (const { seed, style, palette } of mine.reverse()) { const w = Quadrat.settle({ seed, style, palette }); if (!winners.some(v => same(v, w))) { winners = [w, ...winners]; news++; } } files = files.filter((_, i) => !saved[i]);
+    const heard = mine.length && !news ? 'Already in Winners.' : mine.length ? `${news} saved ${news === 1 ? 'picture' : 'pictures'} added to Winners${news < mine.length ? `, ${mine.length - news} already there` : ''}.${odd ? ` ${odd} came from another version and may look different.` : ''}` : ''; if (mine.length) { keep(); tray(); $('sheet').scrollTop = 0; } if (!files.length) return say(heard);
+    let good = 0, back = 0, bad = 0, kept = true; say('Reading\u2026');
     for (const f of files) try {
       const key = await mark(f), seed = `@${title(f)} ${key}`, need = winners.some(w => Quadrat.borrows(w.seed).includes(key)), v = stash.get(key) ?? { key, at: Date.now(), ...await grey(f) }; if (!stash.has(key) && need) back++; hold(v); await store('readwrite', s => s.put({ ...v, at: Date.now() })).catch(() => { kept = false; });
       if (!winners.some(w => w.style === 'image' && Quadrat.borrows(w.seed)[0] === key)) winners = [Quadrat.settle({ seed }), ...winners]; good++; // new ones first, where they are easy to find
     } catch { bad++; }
     if (good) { try { navigator.storage?.persist?.().catch(() => {}); } catch {} keep(); tray(); $('sheet').scrollTop = 0; }
-    say([bad && (bad > 1 ? `${bad} files couldn\u2019t be read as images.` : 'That file couldn\u2019t be read as an image.'), good && (back ? 'Image restored.' : winners.some(w => w.style !== 'image') ? 'Added. Tap Breed, then pick it and a drawing.' : 'Added. Star a drawing or two, then breed them with it here.'), good && !kept && 'This browser won\u2019t keep it after the page closes.'].filter(Boolean).join(' '));
+    say([heard, stripped && 'One was saved from quadrat, but its recipe has been stripped out, so it was added as an image.', bad && (bad > 1 ? `${bad} files couldn\u2019t be read as images.` : 'That file couldn\u2019t be read as an image.'), good && (back ? 'Image restored.' : winners.some(w => w.style !== 'image') ? 'Added. Tap Breed, then pick it and a drawing.' : 'Added. Star a drawing or two, then breed them with it here.'), good && !kept && 'This browser won\u2019t keep it after the page closes.'].filter(Boolean).join(' '));
   }
   $('image').onclick = () => $('files').click(); $('files').onchange = () => { const f = [...$('files').files]; $('files').value = ''; add(f); };
   addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
